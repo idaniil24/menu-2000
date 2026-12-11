@@ -237,12 +237,91 @@
   }
   function save() {
     ls.set(LS_KEY, JSON.stringify(S));
+    if (room.code) schedulePush();
     if (!dbDoc || !dbReady) return;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(flush, 600);
   }
+  function saveChecked() { ls.set(LS_CHECK, JSON.stringify(checked)); if (room.code) schedulePush(); }
   function setSync(x) { syncState = x; const el = $('#sync'); if (el) el.textContent = syncText(); }
-  const syncText = () => syncState === 'shared' ? 'План сохраняется на всех устройствах, где открыта эта страница.' : 'План сохраняется в этом браузере.';
+  const syncText = () => room.code ? (room.err || `Общий план с кодом ${room.code}: изменения видны на обоих телефонах через пару секунд.`) : syncState === 'shared' ? 'План сохраняется на всех устройствах, где открыта эта страница.' : 'План сохраняется в этом браузере.';
+
+  /* ---------- общий план на двоих через свой сервер (server/sync.py) ---------- */
+  const API = String(window.MENU_SYNC_URL || '').replace(/\/+$/, '');
+  const LS_ROOM = 'menu.room.v1', CODE_RE = /^[a-z2-9]{12}$/;
+  const serverOn = () => !!API && /(^|\.)github\.io$|^localhost$|^127\.0\.0\.1$/.test(location.hostname);
+  const room = { code: '', rev: -1, busy: false, dirty: false, err: '', last: '' };
+  if (serverOn() && CODE_RE.test(ls.get(LS_ROOM) || '')) room.code = ls.get(LS_ROOM);
+  const inviteCode = (() => { try { const c = new URLSearchParams(location.search).get('room') || ''; return CODE_RE.test(c) ? c : ''; } catch (e) { return ''; } })();
+  const payload = () => ({ state: S, checked });
+  const shareLink = () => location.origin + location.pathname + '?room=' + room.code;
+  async function api(method, path, body) {
+    const r = await fetch(API + path, { method, cache: 'no-store', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+    let j = {}; try { j = await r.json(); } catch (e) { j = {}; }
+    return { status: r.status, j };
+  }
+  function applyRemote(data) {
+    const st = valid(data && data.state);
+    if (!st) return false;
+    S = st; checked = data.checked && typeof data.checked === 'object' ? data.checked : {};
+    ls.set(LS_KEY, JSON.stringify(S)); ls.set(LS_CHECK, JSON.stringify(checked));
+    room.last = JSON.stringify(payload());
+    if (!modal) render();
+    return true;
+  }
+  async function pull() {
+    if (!room.code || room.busy || room.dirty) return;
+    room.busy = true;
+    try {
+      const { status, j } = await api('GET', '/api/rooms/' + room.code);
+      if (status === 404) room.err = 'Общий план с этим кодом не найден на сервере. Отключись и создай новый.';
+      else if (status !== 200) throw new Error(status);
+      else { room.err = ''; if (j.rev !== room.rev) { room.rev = j.rev; if (!applyRemote(j.data)) room.dirty = true; } }
+    } catch (e) { room.err = 'Нет связи с сервером: план сохраняется на этом телефоне и уйдёт, когда связь появится.'; }
+    room.busy = false; setSync('room');
+  }
+  async function push() {
+    if (!room.code) return;
+    if (room.busy) { schedulePush(); return; }
+    const now = JSON.stringify(payload());
+    if (now === room.last) { room.dirty = false; return; }
+    room.busy = true;
+    try {
+      const { status, j } = await api('PUT', '/api/rooms/' + room.code, { rev: room.rev, data: payload() });
+      if (status === 200) { room.rev = j.rev; room.last = now; room.err = ''; room.dirty = false; }
+      else if (status === 409) { room.rev = j.rev; room.dirty = false; room.busy = false; applyRemote(j.data); toast('План только что поменяли на другом телефоне. Показываю свежую версию, повтори своё изменение.'); }
+      else throw new Error(status);
+    } catch (e) { room.err = 'Нет связи с сервером: изменения сохранены на этом телефоне и уйдут, когда связь появится.'; }
+    room.busy = false; setSync('room');
+  }
+  let pushTimer = 0;
+  function schedulePush() { room.dirty = true; clearTimeout(pushTimer); pushTimer = setTimeout(push, 500); }
+  async function createRoom() {
+    const { status, j } = await api('POST', '/api/rooms');
+    if (status !== 201 || !CODE_RE.test(j.code || '')) throw new Error(status);
+    room.code = j.code; room.rev = j.rev; room.last = ''; ls.set(LS_ROOM, room.code);
+    await push();
+  }
+  async function joinRoom(code) {
+    const { status, j } = await api('GET', '/api/rooms/' + code);
+    if (status === 404) return 'none';
+    if (status !== 200) throw new Error(status);
+    room.code = code; room.rev = j.rev; room.err = ''; ls.set(LS_ROOM, code);
+    if (!applyRemote(j.data)) { room.last = ''; await push(); }
+    try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* ничего */ }
+    return 'ok';
+  }
+  function roomBlock() {
+    if (!serverOn()) return '';
+    if (room.code) return `<fieldset class="set room"><legend>Общий план на двоих</legend><p>Код: <b class="code">${esc(room.code)}</b></p><p class="mut">Отправь ссылку девушке: она откроет её у себя и нажмёт «Подключиться». Меню, покупки и отметки «куплено» станут общими.</p><div class="acts"><button type="button" class="btn" data-roomcopy>Скопировать ссылку</button><button type="button" class="ghost" data-roomleave>Отключиться</button></div><p class="mut small">${esc(shareLink())}</p></fieldset>`;
+    return `<fieldset class="set room"><legend>Общий план на двоих</legend><p class="mut">Одно меню и один список покупок на два телефона: что отметил один, видит второй.</p><div class="acts"><button type="button" class="btn" data-roomnew>Создать общий план</button></div><label for="roomcode">Или введи код со второго телефона</label><div class="place"><input id="roomcode" type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="12" placeholder="12 букв и цифр"><button type="button" class="ghost" data-roomjoin>Подключиться</button></div><p class="mut small">При подключении план на этом телефоне заменится общим.</p></fieldset>`;
+  }
+  const inviteBar = () => serverOn() && inviteCode && inviteCode !== room.code ? `<div class="invite"><p><b>Тебя позвали в общий план.</b> Меню и покупки будут общими с тем, кто прислал ссылку. План на этом телефоне заменится общим.</p><button type="button" class="btn" data-roomjoin="${inviteCode}">Подключиться</button></div>` : '';
+  if (serverOn()) {
+    setInterval(() => { if (!room.code || document.visibilityState !== 'visible') return; if (room.dirty) push(); else pull(); }, 4000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pull(); });
+    if (room.code) setTimeout(pull, 0);
+  }
 
   /* ---------- общий интерфейс ---------- */
   let tab = 'plan', modal = null, filter = 'all', undo = null;
@@ -255,7 +334,7 @@
     wb.hidden = !showWeeks;
     if (showWeeks) wb.innerHTML = `<div class="weeks">${S.weeks.map((w, i) => `<button type="button" class="chip ${i === S.cur ? 'on' : ''}" data-week="${i}">${esc(w.name)}</button>`).join('')}<button type="button" class="chip add" data-newweek>+ Новая неделя</button></div><div class="wact"><button type="button" class="ghost" data-shuffle>Перемешать неделю</button>${S.weeks.length > 1 ? '<button type="button" class="ghost" data-delweek>Удалить неделю</button>' : ''}</div>`;
     const v = $('#view');
-    v.innerHTML = tab === 'plan' ? viewPlan() : tab === 'cook' ? viewCook() : tab === 'shop' ? viewShop() : tab === 'dishes' ? viewDishes() : viewRules();
+    v.innerHTML = inviteBar() + (tab === 'plan' ? viewPlan() : tab === 'cook' ? viewCook() : tab === 'shop' ? viewShop() : tab === 'dishes' ? viewDishes() : viewRules());
     if (modal) renderModal();
   }
 
@@ -364,7 +443,7 @@
       ['Взвешивайся раз в неделю', 'В одно и то же утро, натощак. Вес скачет на ±1 кг от воды, смотри на тренд за месяц.'],
       ['Если срывы частые и ощущаются как потеря контроля', 'С этим хорошо работают психологи по пищевому поведению. Это не слабость, а нормальный инструмент.']
     ];
-    return `<div class="rules"><section><h2>Как не сорваться</h2><ol class="rl">${rules.map(([h, t]) => `<li><b>${h}</b><span>${t}</span></li>`).join('')}</ol></section><section><h2>Настройки</h2><div class="set"><label for="kcal">Твой потолок, ккал в день</label><input id="kcal" type="number" inputmode="numeric" min="1200" max="4000" step="50" value="${S.kcal}"><p class="mut">Сейчас меню даёт 1 700–1 900 ккал и 110–155 г белка в день. Это дефицит около 400–600 ккал: примерно минус полкило в неделю без голода.</p></div><div class="set"><label for="her">Порция девушки: <b id="herv">${Math.round(S.her * 100)}%</b> от твоей</label><input id="her" type="range" min="50" max="100" step="5" value="${Math.round(S.her * 100)}"></div><fieldset class="set"><legend>Готовим на двоих</legend>${SLOTS.map(([k, n]) => `<label class="tg"><input type="checkbox" data-two="${k}" ${S.two[k] ? 'checked' : ''}><span>${n}</span></label>`).join('')}</fieldset><p class="mut small" id="sync">${syncText()}</p><p class="mut small">КБЖУ считаются по сырому весу: по этикеткам товаров, где они есть, иначе по таблицам калорийности. Это оценка, не лабораторный анализ.</p><button type="button" class="ghost" data-reset>Вернуть недели к исходным</button></section></div>`;
+    return `<div class="rules"><section><h2>Как не сорваться</h2><ol class="rl">${rules.map(([h, t]) => `<li><b>${h}</b><span>${t}</span></li>`).join('')}</ol></section><section><h2>Настройки</h2><div class="set"><label for="kcal">Твой потолок, ккал в день</label><input id="kcal" type="number" inputmode="numeric" min="1200" max="4000" step="50" value="${S.kcal}"><p class="mut">Сейчас меню даёт 1 700–1 900 ккал и 110–155 г белка в день. Это дефицит около 400–600 ккал: примерно минус полкило в неделю без голода.</p></div><div class="set"><label for="her">Порция девушки: <b id="herv">${Math.round(S.her * 100)}%</b> от твоей</label><input id="her" type="range" min="50" max="100" step="5" value="${Math.round(S.her * 100)}"></div><fieldset class="set"><legend>Готовим на двоих</legend>${SLOTS.map(([k, n]) => `<label class="tg"><input type="checkbox" data-two="${k}" ${S.two[k] ? 'checked' : ''}><span>${n}</span></label>`).join('')}</fieldset>${roomBlock()}<p class="mut small" id="sync">${syncText()}</p><p class="mut small">КБЖУ считаются по сырому весу: по этикеткам товаров, где они есть, иначе по таблицам калорийности. Это оценка, не лабораторный анализ.</p><button type="button" class="ghost" data-reset>Вернуть недели к исходным</button></section></div>`;
   }
 
   /* ---------- окно блюда ---------- */
@@ -448,8 +527,18 @@
     if (ds.where) { const [ing, w] = ds.where.split(':'); if (w === 'l') S.where[ing] = 'l'; else delete S.where[ing]; save(); render(); return; }
     if (ds.allwhere) { const u = snapshot('Вернул как было'); const need = shopping(week()); for (const ing in need) { if (ds.allwhere === 'l') S.where[ing] = 'l'; else delete S.where[ing]; } save(); render(); toast(ds.allwhere === 'l' ? 'Всё перенёс в Ленту' : 'Всё перенёс в Купер', u); return; }
     if (ds.shopv) { shopView = ds.shopv; render(); return; }
+    if (ds.roomnew != null) { t.disabled = true; createRoom().then(() => { render(); toast('Общий план создан. Отправь ссылку девушке'); }, () => { t.disabled = false; toast('Сервер не ответил, попробуй ещё раз'); }); return; }
+    if (ds.roomjoin != null) {
+      const inp = $('#roomcode'), code = (ds.roomjoin || (inp ? inp.value : '')).trim().toLowerCase();
+      if (!CODE_RE.test(code)) { toast('Код — 12 латинских букв и цифр'); return; }
+      t.disabled = true;
+      joinRoom(code).then((r) => { if (r === 'none') { t.disabled = false; toast('Такого кода нет. Проверь, без пробелов'); } else { render(); toast('Подключились к общему плану'); } }, () => { t.disabled = false; toast('Сервер не ответил, попробуй ещё раз'); });
+      return;
+    }
+    if (ds.roomleave != null) { room.code = ''; room.rev = -1; room.err = ''; ls.set(LS_ROOM, ''); render(); toast('Отключился. План остался на этом телефоне'); return; }
+    if (ds.roomcopy != null) { const done = () => toast('Ссылка скопирована'); if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(shareLink()).then(done, () => toast('Не получилось скопировать, выдели ссылку ниже')); return; }
     if (ds.undo != null && undo) { const f = undo; undo = null; $('#toast').hidden = true; f(); return; }
-    if (t.id === 'uncheck') { for (const key in checked) if (key.startsWith(S.cur + ':')) delete checked[key]; ls.set(LS_CHECK, JSON.stringify(checked)); render(); return; }
+    if (t.id === 'uncheck') { for (const key in checked) if (key.startsWith(S.cur + ':')) delete checked[key]; saveChecked(); render(); return; }
     if (t.id === 'copy') {
       const need = shopping(week());
       const lines = [week().name + ' — список покупок'];
@@ -471,7 +560,7 @@
 
   document.addEventListener('change', (ev) => {
     const t = ev.target, ds = t.dataset;
-    if (ds.check) { if (t.checked) checked[ds.check] = 1; else delete checked[ds.check]; ls.set(LS_CHECK, JSON.stringify(checked)); t.closest('.row').classList.toggle('done', t.checked); return; }
+    if (ds.check) { if (t.checked) checked[ds.check] = 1; else delete checked[ds.check]; saveChecked(); t.closest('.row').classList.toggle('done', t.checked); return; }
     if (ds.prod) { S.prod[ds.prod] = +t.value; save(); render(); return; }
     if (ds.two) { S.two[ds.two] = t.checked ? 1 : 0; save(); return; }
     if (t.id === 'kcal') { const v = +t.value; if (v >= 1200 && v <= 4000) { S.kcal = Math.round(v); save(); } return; }
