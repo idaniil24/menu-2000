@@ -13,6 +13,8 @@
   const TYPE = { b: 'b', l: 'm', s: 's', d: 'm', e: 'e' };
   const TYPE_N = { b: 'Завтраки', m: 'Обеды и ужины', s: 'Перекусы', e: 'Вечерний десерт' };
   const DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+  const DAYS_DAT = ['понедельнику', 'вторнику', 'среде', 'четвергу', 'пятнице', 'субботе', 'воскресенью'];
+  const DAYS_GEN = ['понедельника', 'вторника', 'среды', 'четверга', 'пятницы', 'субботы', 'воскресенья'];
   const DAYS_F = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
   const DISH = Object.fromEntries(D.DISHES.map((d) => [d.id, d]));
   const LS_KEY = 'menu.state.v1', LS_CHECK = 'menu.checked.v1';
@@ -32,8 +34,10 @@
 
   /* ---------- состояние ---------- */
   function defaults() { return { v: 1, weeks: clone(D.WEEKS), cur: 0, her: 0.8, two: { b: 1, l: 1, s: 1, d: 1, e: 1 }, kcal: 2000, prod: {}, where: {} }; }
+  const ALIAS = { e_apple: 'e_zef' }; // убранные блюда → чем заменить в сохранённых неделях
   function slotVal(v, k, fallback) {
-    const arr = Array.isArray(v) ? v : [];
+    const arr = Array.isArray(v) ? v.slice() : [];
+    if (ALIAS[arr[0]]) arr[0] = ALIAS[arr[0]];
     const id = DISH[arr[0]] && DISH[arr[0]].t === TYPE[k] ? arr[0] : fallback[0];
     const d = DISH[id];
     if (!d.sides) return [id];
@@ -105,6 +109,51 @@
   }
   function eventOf(di, k) { return cookPlan(week()).find((e) => e.occ.some((o) => o.di === di && o.k === k)); }
 
+  /* ---------- порции, свежесть, остатки ---------- */
+  const DELIV = -1; // продукты приезжают в воскресенье перед неделей
+  const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 12 || h > 14) ? b : c; };
+  // Сколько порций в одной готовке, сколько продуктов на неё и до какого дня есть
+  function batchInfo(e) {
+    const me = e.occ.length, her = e.occ.filter((o) => S.two[o.k]).length, need = {};
+    e.occ.forEach((o) => { const m = mult(o.k); for (const [ing, q] of ingList(e.id, o.side)) need[ing] = (need[ing] || 0) + q * m; });
+    return { me, her, n: me + her, need, last: Math.max(...e.occ.map((o) => o.di)) };
+  }
+  const lifeOf = (ing) => { const p = prodOf(ing); return p.frozen ? 0 : (p.life || D.ING[ing].life || 0); };
+  // Продукты, которые не доживут в холодильнике до дня готовки: их морозим сразу или докупаем позже
+  function freshness(w) {
+    const uses = {};
+    const add = (ing, day, q, id) => (uses[ing] = uses[ing] || []).push({ day, q, id });
+    cookPlan(w).forEach((e) => { const b = batchInfo(e); for (const ing in b.need) add(ing, e.cook, b.need[ing], e.id); });
+    w.days.forEach((day, di) => { for (const [k] of SLOTS) { const [id, side] = day[k]; if (!DISH[id].quick) continue; const m = mult(k); for (const [ing, q] of ingList(id, side)) add(ing, di, q * m, id); } });
+    const res = {};
+    for (const ing in uses) {
+      const life = lifeOf(ing); if (!life) continue;
+      const late = uses[ing].filter((u) => u.day - DELIV > life);
+      if (!late.length) continue;
+      res[ing] = { q: late.reduce((t, u) => t + u.q, 0), from: Math.min(...late.map((u) => u.day)), late, freeze: !!D.ING[ing].freeze };
+    }
+    return res;
+  }
+  // Что останется от упаковок и куда это деть
+  function leftover(ing, qty) {
+    const I = D.ING[ing], p = prodOf(ing);
+    if (I.cat === 'pantry' || p.kg || !p.w || !(I.life || I.freeze) || p.frozen) return null;
+    const packs = Math.max(1, Math.ceil(qty / p.w - 0.07)), left = packs * p.w - qty;
+    if (left < Math.max(p.w * 0.2, I.u === 'pcs' ? 2 : 60)) return null;
+    const wk = week(), inWeek = new Set(wk.days.flatMap((d) => SLOTS.map(([k]) => d[k][0])));
+    const mainOf = (d) => d.ing.filter(([i]) => D.ING[i].cat !== 'pantry').sort((x, y) => y[1] * (D.ING[y[0]].u === 'pcs' ? 50 : 1) - x[1] * (D.ING[x[0]].u === 'pcs' ? 50 : 1))[0][0];
+    const cands = D.DISHES.filter((d) => mainOf(d) === ing).sort((a, b) => (inWeek.has(b.id) ? 1 : 0) - (inWeek.has(a.id) ? 1 : 0));
+    let tip = '';
+    for (const d of cands) {
+      const per = d.ing.find(([i]) => i === ing)[1] * (prodOf(ing).pq || 1) * (1 + S.her);
+      const meals = Math.floor(left / per);
+      if (meals >= 1 && d.t === 'm') { tip = `хватит ещё на ${meals} ${plural(meals, 'приём', 'приёма', 'приёмов')} «${d.n}» на двоих: поставь в план или заморозь`; break; }
+      if (meals >= 1) { tip = `хватит ещё на ${meals} ${plural(meals, 'раз', 'раза', 'раз')} «${d.n}»`; break; }
+    }
+    if (!tip) tip = I.cat === 'meat' || I.cat === 'fish' ? 'заморозь до следующей недели' : I.freeze ? 'заморозь, пригодится на следующей неделе' : 'доешь в перекус или добавь в завтрак';
+    return { left, packs, txt: (I.u === 'pcs' ? Math.round(left) + ' шт.' : massTxt(left, I.u)), tip };
+  }
+
   function shopping(w) {
     const need = {};
     w.days.forEach((day) => { for (const [k] of SLOTS) { const m = mult(k); for (const [ing, q] of ingList(day[k][0], day[k][1])) need[ing] = (need[ing] || 0) + q * m; } });
@@ -146,7 +195,7 @@
     const brk = [bf[0], bf[1], bf[0], bf[1], bf[2], bf[2], bf[2]];
     const L = [a, a, b, c, c, dd, dd], Dn = [fish[0], b, c, fish[1 % fish.length], fun[0], fun[1 % fun.length], e];
     const snacks = D.DISHES.filter((d) => d.t === 's').map((d) => d.id);
-    const eve = ['e_yog', 'e_yog', 'e_yog', 'e_apple', 'e_kefir'];
+    const eve = ['e_yog', 'e_yog', 'e_yog', 'e_zef', 'e_choc', 'e_kefir'];
     const cnt = {};
     const mk = (id) => {
       const d = DISH[id]; if (!d.sides) return [id];
@@ -225,7 +274,8 @@
       return `<article class="day"><header><h3>${DAYS_F[di]}</h3><p class="kc ${cls}"><b>${fmt(t.k)}</b> ккал · ${fmt(t.p)} г белка</p><div class="bar ${cls}"><i style="width:${pct.toFixed(1)}%"></i></div></header><ul>${SLOTS.map(([k, n]) => {
         const [id, side] = day[k], d = DISH[id];
         const pk = pickOf(id);
-        const sub = (pk && pk.sn ? pk.sn.toLowerCase() + ' · ' : '') + (d.sides && side && side !== 'none' ? D.SIDES[side].n.toLowerCase() + ' · ' : '') + kc(id, side) + ' ккал';
+        const sideTxt = d.sides && side && side !== 'none' ? (side === 'pasta' && prodOf('pasta').sn ? prodOf('pasta').sn : D.SIDES[side].n).toLowerCase() + ' · ' : '';
+        const sub = (pk && pk.sn ? pk.sn.toLowerCase() + ' · ' : '') + sideTxt + kc(id, side) + ' ккал';
         return `<li class="slot"><button type="button" class="sl" data-open="${di}:${k}"><span class="lab">${n}</span>${svgOf(id, side, 'art sm')}<span class="nm"><b>${esc(d.n)}</b><small>${sub}</small></span></button><button type="button" class="sw" data-swap="${di}:${k}" aria-label="Заменить: ${esc(n)}, ${DAYS_F[di]}" title="Заменить на другое">${ICON.swap}</button></li>`;
       }).join('')}</ul></article>`;
     }).join('');
@@ -234,19 +284,43 @@
 
   function dayLabel(i) { return i < 0 ? 'Воскресенье, перед неделей' : DAYS_F[i]; }
   function viewCook() {
-    const ev = cookPlan(week());
+    const w = week(), ev = cookPlan(w), fr = freshness(w);
+    const items = ev.map((e, i) => ({ day: e.cook, rank: { 'утром': 1, 'к ужину': 2, 'вечером': 3 }[e.when], e, i }));
+    // напоминания: разморозить то, что заморозили после доставки, и магазинную замороженную рыбу
+    ev.forEach((e) => {
+      const b = batchInfo(e);
+      for (const ing in b.need) {
+        const I = D.ING[ing], p = prodOf(ing);
+        if (I.cat !== 'meat' && I.cat !== 'fish') continue;
+        const f = fr[ing];
+        if (f && f.freeze && f.late.some((u) => u.day === e.cook && u.id === e.id)) items.push({ day: e.cook - 1, rank: 4, txt: `Вечером достань из морозилки: ${I.n.toLowerCase()}, ${qtyTxt(ing, b.need[ing])}. Переложи в холодильник, завтра «${DISH[e.id].n}».` });
+        else if (p.frozen) items.push({ day: e.cook, rank: 0, txt: `Утром переложи из морозилки в холодильник: ${p.sn ? p.sn.toLowerCase() : 'рыба'}, ${qtyTxt(ing, b.need[ing])}. К ужину оттает.` });
+      }
+    });
+    items.sort((x, y) => x.day - y.day || x.rank - y.rank);
     const groups = [];
-    ev.forEach((e, i) => { let g = groups[groups.length - 1]; if (!g || g.cook !== e.cook) groups.push(g = { cook: e.cook, items: [] }); g.items.push([e, i]); });
-    return `<div class="sect"><h2>Когда что готовить</h2><p class="lead">Блюда, которые хранятся, готовятся сразу на несколько приёмов. Миски, каши, перекусы и десерты собираются за 2–5 минут прямо перед едой, поэтому их здесь нет.</p></div><ol class="cook">${groups.map((g) => `<li><h3>${dayLabel(g.cook)}</h3><div class="evs">${g.items.map(([e, i]) => {
-      const d = DISH[e.id];
+    items.forEach((it) => { let g = groups[groups.length - 1]; if (!g || g.day !== it.day) groups.push(g = { day: it.day, list: [] }); g.list.push(it); });
+
+    const freeze = Object.entries(fr).filter(([, f]) => f.freeze), later = Object.entries(fr).filter(([, f]) => !f.freeze);
+    const after = `<section class="after"><h3>Сразу после доставки</h3>${freeze.length ? `<p>До дня готовки это в холодильнике не долежит. Разложи по пакетам и заморозь:</p><ul>${freeze.map(([ing, f]) => `<li><b>${esc(D.ING[ing].n)}</b> — ${qtyTxt(ing, f.q)} <span class="mut">для ${[...new Set(f.late.map((u) => (u.day < 0 ? 'Вс' : DAYS[u.day])))].join(', ')}</span></li>`).join('')}</ul><p class="mut small">Подпиши пакеты, на какой день. Накануне готовки здесь же будет напоминание достать.</p>` : '<p>Всё, что ты заказал, спокойно долежит в холодильнике до дня готовки. Морозить ничего не нужно.</p>'}${later.length ? `<p>А это лучше докупить ближе к делу, например в Ленте у дома:</p><ul>${later.map(([ing, f]) => `<li><b>${esc(D.ING[ing].n)}</b> — ${qtyTxt(ing, f.q)} <span class="mut">к ${f.from < 0 ? 'воскресенью' : DAYS_DAT[f.from]}</span></li>`).join('')}</ul>` : ''}</section>`;
+
+    const need = shopping(w), lefts = Object.keys(need).map((ing) => [ing, leftover(ing, need[ing])]).filter(([, l]) => l);
+    const tail = lefts.length ? `<section class="after"><h3>Что останется от упаковок</h3><ul>${lefts.map(([ing, l]) => `<li><b>${esc(D.ING[ing].n)}</b> — ~${l.txt}: ${esc(l.tip)}</li>`).join('')}</ul></section>` : '<section class="after"><h3>Что останется от упаковок</h3><p>Почти ничего: упаковки уходят целиком.</p></section>';
+
+    return `<div class="sect"><h2>Когда что готовить</h2><p class="lead">Считаю, что продукты приезжают в воскресенье. Блюда, которые хранятся, готовишь сразу на несколько приёмов: в карточке видно, сколько порций, сколько продуктов взять и до какого дня съесть. Порция девушки — ${Math.round(S.her * 100)}% твоей. Миски, каши, перекусы и десерты собираются перед едой, их здесь нет.</p></div>${after}<ol class="cook">${groups.map((g) => `<li><h3>${dayLabel(g.day)}</h3><div class="evs">${g.list.map((it) => {
+      if (!it.e) return `<p class="remind"><b>Не забудь</b>${esc(it.txt)}</p>`;
+      const e = it.e, i = it.i, d = DISH[e.id], b = batchInfo(e);
       const occ = e.occ.map((o) => DAYS[o.di] + ' ' + SLOT_GEN[o.k]).join(', ');
-      return `<button type="button" class="ev" data-cook="${i}">${svgOf(e.id, e.occ[0].side, 'art md')}<span><small>${e.when}</small><b>${esc(d.n)}</b><span>${e.occ.length > 1 ? 'Сразу на ' + e.occ.length + ' приёма: ' : 'На '}${occ}</span><span class="mut">${d.time} мин, из них руками ${d.act}${d.keeps ? ' · хранится ' + d.keeps + ' дн.' : ' · есть сразу'}</span></span></button>`;
-    }).join('')}</div></li>`).join('')}</ol>`;
+      const main = Object.keys(b.need).filter((ing) => D.ING[ing].cat !== 'pantry').sort((x, y) => (['meat', 'fish'].includes(D.ING[y].cat) ? 1 : 0) - (['meat', 'fish'].includes(D.ING[x].cat) ? 1 : 0) || b.need[y] - b.need[x]).slice(0, 4);
+      const por = `${b.n} ${plural(b.n, 'порция', 'порции', 'порций')}${b.her ? ` (${b.me} тебе + ${b.her} ей)` : ''}`;
+      const until = d.keeps && b.last > e.cook ? ` · разложи в ${b.n} ${plural(b.n, 'контейнер', 'контейнера', 'контейнеров')}, съесть до ${DAYS_GEN[b.last]}` : ' · есть сразу';
+      return `<button type="button" class="ev" data-cook="${i}">${svgOf(e.id, e.occ[0].side, 'art md')}<span><small>${e.when}</small><b>${esc(d.n)}</b><span>${e.occ.length > 1 ? 'Сразу на ' + e.occ.length + ' приёма: ' : 'На '}${occ}</span><span class="por">${por}${until}</span><span class="mut">Возьми: ${main.map((ing) => esc(D.ING[ing].n.toLowerCase()) + ' ' + qtyTxt(ing, b.need[ing])).join(', ')}</span><span class="mut">${d.time} мин, из них руками ${d.act}</span></span></button>`;
+    }).join('')}</div></li>`).join('')}</ol>${tail}`;
   }
 
   let shopView = 'all';
   function viewShop() {
-    const need = shopping(week());
+    const need = shopping(week()), fr = freshness(week());
     const cats = Object.keys(D.CATS);
     const tot = { k: 0, l: 0 }, cnt = { k: 0, l: 0 };
     for (const ing in need) { const w = whereOf(ing); cnt[w]++; if (D.ING[ing].cat !== 'pantry') tot[w] += buy(ing, need[ing]).cost; }
@@ -262,7 +336,9 @@
         const body = w === 'k'
           ? `<p class="rp"><a href="${prodUrl(p)}" target="_blank" rel="noopener">${esc(p.t)}${ICON.out}</a>${p.price ? ` · ${p.est ? '≈ ' : ''}${dec(p.price)} ₽${p.kg ? ' за кг' : ''}` : ''}${p.note ? `<em>${esc(p.note)}</em>` : ''}</p>${alts}<a class="more" href="${searchUrl(I.q)}" target="_blank" rel="noopener">Другие варианты в Перекрёстке</a>`
           : `<p class="rp">Купить в Ленте у дома: ${esc(I.n.toLowerCase())}${I.pr.length > 1 || p.sn ? `, например «${esc(p.sn || p.t)}»` : ''}.<em>Цена — примерно, по Перекрёстку</em></p><a class="more" href="${lentaUrl(I.q)}" target="_blank" rel="noopener">Посмотреть в Ленте</a>`;
-        return `<li class="row ${on ? 'done' : ''} ${w === 'l' ? 'lenta' : ''}"><label class="ck"><input type="checkbox" data-check="${key}" ${on ? 'checked' : ''} aria-label="${pantry ? 'Есть дома' : 'Куплено'}: ${esc(I.n)}"><span></span></label><div class="ri"><p class="rn"><b>${esc(I.n)}</b>${I.hideQty ? '' : `<span>нужно ${qtyTxt(ing, need[ing])}</span>`}</p>${body}${seg}</div>${pantry ? '' : `<div class="rc"><b>${b.txt}</b><span>${w === 'l' ? '≈ ' : ''}${fmt(b.cost)} ₽</span></div>`}</li>`;
+        const f = fr[ing], lo = leftover(ing, need[ing]);
+        const notes = (f ? `<p class="fresh">${f.freeze ? `Не долежит до ${f.from < 0 ? 'Вс' : DAYS[f.from]}: ${qtyTxt(ing, f.q)} заморозь сразу после доставки.` : `Свежим не долежит: ${qtyTxt(ing, f.q)} докупи к ${f.from < 0 ? 'Вс' : DAYS[f.from]}, удобно в Ленте у дома.`}</p>` : '') + (lo ? `<p class="fresh lo">Останется ~${lo.txt}: ${esc(lo.tip)}.</p>` : '');
+        return `<li class="row ${on ? 'done' : ''} ${w === 'l' ? 'lenta' : ''}"><label class="ck"><input type="checkbox" data-check="${key}" ${on ? 'checked' : ''} aria-label="${pantry ? 'Есть дома' : 'Куплено'}: ${esc(I.n)}"><span></span></label><div class="ri"><p class="rn"><b>${esc(I.n)}</b>${I.hideQty ? '' : `<span>нужно ${qtyTxt(ing, need[ing])}</span>`}</p>${body}${notes}${seg}</div>${pantry ? '' : `<div class="rc"><b>${b.txt}</b><span>${w === 'l' ? '≈ ' : ''}${fmt(b.cost)} ₽</span></div>`}</li>`;
       }).join('')}</ul></section>`;
     }).join('');
     const views = [['all', 'Всё'], ['k', 'Заказ в Купер · ' + cnt.k], ['l', 'В Ленте у дома · ' + cnt.l]];
@@ -307,14 +383,16 @@
       const e = d.quick ? null : eventOf(modal.di, modal.k);
       const occ = e ? e.occ : [{ di: modal.di, k: modal.k }];
       count = occ.length; msum = occ.reduce((s, o) => s + mult(o.k), 0);
-      about = count > 1 ? `Готовь сразу на ${count} приёма: ${occ.map((o) => DAYS[o.di] + ' ' + SLOT_GEN[o.k]).join(', ')}` : '';
+      const her = occ.filter((o) => S.two[o.k]).length, n = count + her;
+      about = (count > 1 ? `Готовь сразу на ${count} приёма: ${occ.map((o) => DAYS[o.di] + ' ' + SLOT_GEN[o.k]).join(', ')}. ` : '') + `Это ${n} ${plural(n, 'порция', 'порции', 'порций')}${her ? ` (${count} тебе + ${her} ей)` : ''}, «Купить всего» — на все сразу`;
     } else {
       count = modal.count || 1; msum = count * (1 + S.her);
     }
     const ings = ingList(id, side);
-    const pickBlock = d.pick ? `<div class="sides"><span>${d.pick === 'fish' ? 'Рыба' : 'Вариант'}</span>${D.ING[d.pick].pr.map((x, i) => `<button type="button" class="chip ${i === (S.prod[d.pick] || 0) ? 'on' : ''}" data-pickprod="${d.pick}:${i}">${esc(x.sn || x.t)}</button>`).join('')}</div><p class="mut small pnote">${esc(prodOf(d.pick).t)}${prodOf(d.pick).note ? '. ' + esc(prodOf(d.pick).note) : ''}. Выбор действует на все такие ужины недели и на список покупок.</p>` : '';
+    const chooseIngs = [...new Set(ingList(id, side).map(([i]) => i))].filter((i) => D.ING[i].choose);
+    const pickBlock = chooseIngs.map((ci) => { const cp = prodOf(ci); return `<div class="sides"><span>${D.ING[ci].choose}</span>${D.ING[ci].pr.map((x, i) => `<button type="button" class="chip ${i === (S.prod[ci] || 0) ? 'on' : ''}" data-pickprod="${ci}:${i}">${esc(x.sn || x.t)}</button>`).join('')}</div><p class="mut small pnote">${esc(cp.t)}${cp.note ? '. ' + esc(cp.note) : ''}. Выбор действует на все блюда недели и на список покупок.</p>`; }).join('');
     const sideBlock = pickBlock + (d.sides && d.sides.length > 1 ? `<div class="sides"><span>Гарнир</span>${d.sides.map((s) => `<button type="button" class="chip ${s === side ? 'on' : ''}" data-side="${s}">${D.SIDES[s].n}</button>`).join('')}</div>` : '');
-    const cnt = ctx ? `<p class="mut">${about || 'Количество — на этот приём'}${msum > count ? ', на двоих.' : '.'}</p>` : `<div class="cnt"><span>Продукты на</span><button type="button" class="ghost sq" data-cnt="-1" aria-label="Меньше">−</button><b>${count}</b><button type="button" class="ghost sq" data-cnt="1" aria-label="Больше">+</button><span>${count === 1 ? 'приём' : count < 5 ? 'приёма' : 'приёмов'} на двоих</span></div>`;
+    const cnt = ctx ? `<p class="mut">${about}.</p>` : `<div class="cnt"><span>Продукты на</span><button type="button" class="ghost sq" data-cnt="-1" aria-label="Меньше">−</button><b>${count}</b><button type="button" class="ghost sq" data-cnt="1" aria-label="Больше">+</button><span>${count === 1 ? 'приём' : count < 5 ? 'приёма' : 'приёмов'} на двоих</span></div>`;
     const rows = ings.map(([ing, q]) => { const I = D.ING[ing], p = prodOf(ing); return `<li><a href="${prodUrl(p)}" target="_blank" rel="noopener">${esc(ing === 'fish' && p.sn ? 'Рыба: ' + p.sn.toLowerCase() : I.n)}</a><span>${qtyTxt(ing, q)}</span><span>${qtyTxt(ing, q * msum)}</span></li>`; }).join('');
     let tail;
     if (ctx) {

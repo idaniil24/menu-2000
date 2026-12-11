@@ -7,47 +7,49 @@ window.MENU_DATA = (function () {
   };
 
   // n — название, u — единица (g/ml/pcs), k/p/f/c — КБЖУ, cat — раздел, q — поисковый запрос,
-  // pr — варианты товара: t, w (вес упаковки), price, kg (цена за кг), slug (ссылка), sq (поиск), note, k/p/f/c (своё КБЖУ)
+  // pr — варианты товара: t, w (вес упаковки), price, kg (цена за кг), slug (ссылка), sq (поиск), note, k/p/f/c (своё КБЖУ),
+  //      sn (короткое имя для выбора), pq (множитель порции), frozen (продаётся замороженным), life (своё хранение)
+  // life — сколько дней продукт живёт в холодильнике после доставки; freeze — можно заморозить; choose — подпись выбора в карточке блюда
   const ING = {
-    chicken: { n: 'Филе куриного бедра', u: 'g', k: 180, p: 18, f: 12, c: 0, cat: 'meat', q: 'филе бедра', pr: [
+    chicken: { n: 'Филе куриного бедра', u: 'g', life: 4, freeze: true, k: 180, p: 18, f: 12, c: 0, cat: 'meat', q: 'филе бедра', pr: [
       { t: 'Филе бедра Петелинка без кожи ~1 кг', w: 1000, price: 664.99, slug: 'file-bedra-kurinoe-petelinka-bez-kozhi-ohlazhdennoe-1-kg-3db48f5' },
       { t: 'Бёдра цыплёнка, мякоть, Петруха 750 г', w: 750, price: 469.99, slug: 'bedra-tsyplenka-broylera-myakot-petruha-ohlazhdennye-750-g-da3c03e' },
       { t: 'Бёдра без кости Петелинка 800 г', w: 800, price: 605.99, slug: 'bedra-tsyplyat-broylerov-bez-kosti-petelinka-ohlazhdennoe-800-g' }] },
-    turkeyMince: { n: 'Фарш индейки', u: 'g', k: 165, p: 18, f: 10, c: 0, cat: 'meat', q: 'фарш индейки', pr: [
+    turkeyMince: { n: 'Фарш индейки', u: 'g', life: 2, freeze: true, k: 165, p: 18, f: 10, c: 0, cat: 'meat', q: 'фарш индейки', pr: [
       { t: 'Фарш из индейки Пава-Пава Нежный 450 г', w: 450, price: 262.99, slug: 'farsh-iz-indeyki-pava-pava-nezhnyy-ohlazhdennyy-450-g-078baa7' }] },
-    turkey: { n: 'Филе бедра индейки', u: 'g', k: 140, p: 19, f: 7, c: 0, cat: 'meat', q: 'бедро индейки филе', pr: [
+    turkey: { n: 'Филе бедра индейки', u: 'g', life: 4, freeze: true, k: 140, p: 19, f: 7, c: 0, cat: 'meat', q: 'бедро индейки филе', pr: [
       { t: 'Бёдра индейки, филе, Индилайт 410 г', w: 410, price: 309.99, slug: 'bedra-indeyki-file-indilayt-ohlazhdennye-410-g' }] },
-    beef: { n: 'Говяжий фарш', u: 'g', k: 230, p: 17, f: 18, c: 0, cat: 'meat', q: 'фарш говяжий', pr: [
+    beef: { n: 'Говяжий фарш', u: 'g', life: 2, freeze: true, k: 230, p: 17, f: 18, c: 0, cat: 'meat', q: 'фарш говяжий', pr: [
       { t: 'Фарш говяжий на вес (мясо котлетное из говядины)', kg: true, price: 948.99, slug: 'farsh-govyazhiy-6bdd882', note: 'В составе только говядина' },
       { t: 'Фарш говяжий Самсон 400 г', w: 400, price: 479.99, slug: 'farsh-govyazhiy-samson-ohlazhdennyy-400-g-2f4057f', k: 143, p: 19, f: 7.5, c: 0, note: 'Постнее, но в составе вода и добавки' },
       { t: 'Фарш Мираторг Black Angus 400 г', w: 400, price: 299.99, slug: 'farsh-govyazhiy-miratorg-black-angus-kategoriya-b-ohlazhdennyy-400-g', k: 360, p: 12, f: 35, c: 0, note: '35% жира: калорий в полтора раза больше' }] },
     // Рыба на выбор: sn — короткое имя для чипов, pq — множитель порции (жирную рыбу кладём меньше), red — красная рыба.
-    fish: { n: 'Рыба на выбор', u: 'g', k: 72, p: 16, f: 0.9, c: 0, cat: 'fish', q: 'рыба филе', pr: [
-      { sn: 'Минтай', t: 'Минтай Люди Любят, филе без кожи ~400 г', w: 400, price: 379.99, slug: 'mintay-lyudi-lyubyat-zamorozhennyy-bez-kozhi-file-kusok-400-g-f1142ee' },
-      { sn: 'Минтай охл.', t: 'Минтай охлаждённый, филе ~400 г', w: 400, price: 260, slug: 'mintay-ohlazhdennyy-file-400-g-c197acf' },
-      { sn: 'Треска', t: 'Треска Люди Любят, филе без кожи 400 г', w: 400, price: 734.99, slug: 'treska-lyudi-lyubyat-zamorozhennaya-file-bez-kozhi-400-g-d173e70', k: 78, p: 17.7, f: 0.7, c: 0 },
-      { sn: 'Тилапия', t: 'Тилапия Люди Любят, филе 500 г', w: 500, price: 349.99, slug: 'tilapiya-lyudi-lyubyat-zamorozhennaya-file-bez-kozhi-500-g-ac6cbf8', k: 96, p: 20, f: 1.7, c: 0 },
-      { sn: 'Пикша', t: 'Пикша Люди Любят, филе на коже, на вес', kg: true, price: 999.99, slug: 'piksha-lyudi-lyubyat-zamorozhennaya-na-kozhe-file-kusok', k: 73, p: 17.2, f: 0.5, c: 0 },
-      { sn: 'Форель', t: 'Форель радужная Люди Любят, стейк 500 г', w: 500, price: 1049.99, slug: 'forel-raduzhnaya-lyudi-lyubyat-zamorozhennaya-steyk-500-g', k: 141, p: 20, f: 6.6, c: 0, pq: 0.8, red: true, note: 'Красная рыба жирнее: порция 175 г вместо 220' },
-      { sn: 'Нерка', t: 'Нерка Люди Любят, стейк ~1 кг', w: 1000, price: 1599, slug: 'nerka-lyudi-lyubyat-zamorozhennaya-steyk-1-kg', k: 157, p: 20.3, f: 8.4, c: 0, pq: 0.8, red: true, note: 'Порция 175 г вместо 220. Упаковки хватит на 2–3 ужина' },
-      { sn: 'Лосось', t: 'Лосось атлантический, кусок ~1 кг', w: 1000, price: 1799, slug: 'losos-atlanticheskiy-kusok-glazirovannyy-zamorozhennyy-1-kg', k: 200, p: 20, f: 13, c: 0, pq: 0.7, red: true, note: 'Самый жирный: порция 155 г вместо 220. Упаковки хватит на 3 ужина' }] },
-    vici: { n: 'Рыбное филе Vici в панировке', u: 'g', k: 190, p: 12, f: 9, c: 15, cat: 'fish', q: 'vici филе в панировке', pr: [
+    fish: { n: 'Рыба на выбор', u: 'g', choose: 'Рыба', freeze: true, k: 72, p: 16, f: 0.9, c: 0, cat: 'fish', q: 'рыба филе', pr: [
+      { frozen: true, sn: 'Минтай', t: 'Минтай Люди Любят, филе без кожи ~400 г', w: 400, price: 379.99, slug: 'mintay-lyudi-lyubyat-zamorozhennyy-bez-kozhi-file-kusok-400-g-f1142ee' },
+      { life: 2, sn: 'Минтай охл.', t: 'Минтай охлаждённый, филе ~400 г', w: 400, price: 260, slug: 'mintay-ohlazhdennyy-file-400-g-c197acf' },
+      { frozen: true, sn: 'Треска', t: 'Треска Люди Любят, филе без кожи 400 г', w: 400, price: 734.99, slug: 'treska-lyudi-lyubyat-zamorozhennaya-file-bez-kozhi-400-g-d173e70', k: 78, p: 17.7, f: 0.7, c: 0 },
+      { frozen: true, sn: 'Тилапия', t: 'Тилапия Люди Любят, филе 500 г', w: 500, price: 349.99, slug: 'tilapiya-lyudi-lyubyat-zamorozhennaya-file-bez-kozhi-500-g-ac6cbf8', k: 96, p: 20, f: 1.7, c: 0 },
+      { frozen: true, sn: 'Пикша', t: 'Пикша Люди Любят, филе на коже, на вес', kg: true, price: 999.99, slug: 'piksha-lyudi-lyubyat-zamorozhennaya-na-kozhe-file-kusok', k: 73, p: 17.2, f: 0.5, c: 0 },
+      { frozen: true, sn: 'Форель', t: 'Форель радужная Люди Любят, стейк 500 г', w: 500, price: 1049.99, slug: 'forel-raduzhnaya-lyudi-lyubyat-zamorozhennaya-steyk-500-g', k: 141, p: 20, f: 6.6, c: 0, pq: 0.8, red: true, note: 'Красная рыба жирнее: порция 175 г вместо 220' },
+      { frozen: true, sn: 'Нерка', t: 'Нерка Люди Любят, стейк ~1 кг', w: 1000, price: 1599, slug: 'nerka-lyudi-lyubyat-zamorozhennaya-steyk-1-kg', k: 157, p: 20.3, f: 8.4, c: 0, pq: 0.8, red: true, note: 'Порция 175 г вместо 220. Упаковки хватит на 2–3 ужина' },
+      { frozen: true, sn: 'Лосось', t: 'Лосось атлантический, кусок ~1 кг', w: 1000, price: 1799, slug: 'losos-atlanticheskiy-kusok-glazirovannyy-zamorozhennyy-1-kg', k: 200, p: 20, f: 13, c: 0, pq: 0.7, red: true, note: 'Самый жирный: порция 155 г вместо 220. Упаковки хватит на 3 ужина' }] },
+    vici: { n: 'Рыбное филе Vici в панировке', u: 'g', choose: 'Вариант', k: 190, p: 12, f: 9, c: 15, cat: 'fish', q: 'vici филе в панировке', pr: [
       { sn: 'Vici', t: 'Рыбное филе Vici Дальневосточное в панировке 300 г', w: 300, price: 344.99, slug: 'rybnoe-file-vici-dal-nevostochnoe-v-panirovke-zamorozhennoe-300-g-2dfddf4' },
       { sn: 'Минтай в панировке', t: 'Филе минтая в панировке Люди Любят 228 г', w: 228, price: 214.99, slug: 'file-lyudi-lyubyat-mintaya-v-panirovke-zamorozhennoe-228-g' },
       { sn: 'Лосось в корочке', t: 'Лососевые порции Vici в корочке 270 г', w: 270, price: 289.99, slug: 'lososevye-portsii-vici-v-zolotistoy-korochke-zamorozhennye-270-g-2060b51', k: 220, p: 13, f: 13, c: 13 }] },
-    tvorog: { n: 'Творог 5%', u: 'g', k: 121, p: 17, f: 5, c: 1.8, cat: 'dairy', q: 'творог 5%', pr: [
+    tvorog: { n: 'Творог 5%', u: 'g', life: 6, k: 121, p: 17, f: 5, c: 1.8, cat: 'dairy', q: 'творог 5%', pr: [
       { t: 'Творог Пискарёвский 5% 250 г', w: 250, price: 129.99, slug: 'tvorog-rassypchatyy-piskarevskiy-mz-5-bzmzh-250-g-6c083d0' },
       { t: 'Творог Простоквашино прессованный 5% 200 г', w: 200, price: 91.99, slug: 'tvorog-pressovannyy-prostokvashino-5-bzmzh-200-g-052a89e' },
       { t: 'Творог Молочный Знак 5% 180 г', w: 180, price: 69.99, slug: 'tvorog-rassypchatyy-molochnyy-znak-5-180-g' },
       { t: 'Творог Свежее Завтра 5% 200 г', w: 200, price: 109.99, slug: 'tvorog-rassypchatyy-svezhee-zavtra-5-bzmzh-200-g-a092701' }] },
-    greek: { n: 'Греческий йогурт 2%', u: 'g', k: 66, p: 7.5, f: 2, c: 4, cat: 'dairy', q: 'греческий йогурт', pr: [
+    greek: { n: 'Греческий йогурт 2%', u: 'g', life: 10, k: 66, p: 7.5, f: 2, c: 4, cat: 'dairy', q: 'греческий йогурт', pr: [
       { t: 'Йогурт Teos Греческий 2% 250 г', w: 250, price: 98.99, sq: 'teos греческий' },
       { t: 'Йогурт Lactica Греческий 2% 130 г', w: 130, price: 65.99, slug: 'yogurt-lactica-grecheskiy-natural-nyy-2-bzmzh-130-g' },
       { t: 'Йогурт Neo Греческий 2% 125 г', w: 125, price: 67.99, slug: 'yogurt-neo-grecheskiy-klassicheskiy-2-125-g-5d40086' }] },
-    kefir: { n: 'Кефир 1%', u: 'ml', k: 40, p: 3, f: 1, c: 4, cat: 'dairy', q: 'кефир 1%', pr: [
+    kefir: { n: 'Кефир 1%', u: 'ml', life: 7, k: 40, p: 3, f: 1, c: 4, cat: 'dairy', q: 'кефир 1%', pr: [
       { t: 'Кефир Пискарёвский 1% 1 л', w: 1000, price: 73.99, slug: 'kefir-piskarevskiy-mz-1-bzmzh-1-l' },
       { t: 'Кефир Простоквашино 1% 930 мл', w: 930, price: 99.99, slug: 'kefir-prostokvashino-1-bzmzh-930-ml-4aa2946' }] },
-    milk: { n: 'Молоко 2,5%', u: 'ml', k: 53, p: 2.9, f: 2.5, c: 4.7, cat: 'dairy', q: 'молоко 2,5%', pr: [
+    milk: { n: 'Молоко 2,5%', u: 'ml', life: 6, k: 53, p: 2.9, f: 2.5, c: 4.7, cat: 'dairy', q: 'молоко 2,5%', pr: [
       { t: 'Молоко Северное Молоко 2,5% 930 мл', w: 930, price: 84.99, slug: 'moloko-2-5-pasterizovannoe-930-ml-severnoe-moloko-vologodskoe-bzmzh-424f895' }] },
     eggs: { n: 'Яйца С1', u: 'pcs', k: 78, p: 6.3, f: 5.5, c: 0.4, cat: 'dairy', q: 'яйца С1', pr: [
       { t: 'Яйцо Синявинское С1, 10 шт', w: 10, price: 121.99, slug: 'yaytso-kurinoe-sinyavinskoe-k-zavtraku-s-yarkim-zheltkom-s1-beloe-10-sht-9806292' },
@@ -55,12 +57,12 @@ window.MENU_DATA = (function () {
     parmesan: { n: 'Пармезан', u: 'g', k: 360, p: 25, f: 28, c: 0, cat: 'dairy', q: 'пармезан', pr: [
       { t: 'Сыр Белебеевский Пармезан 175 г', w: 175, price: 264.99, slug: 'syr-tvyordyy-belebeevskiy-parmezan-40-bzmzh-175-g' },
       { t: 'Пармезан Schonfeld в гранулах 80 г', w: 80, price: 159.99, slug: 'syr-tverdyy-parmezan-schonfeld-granuly-40-bzmzh-80-g-9bbbf3a' }] },
-    mozz: { n: 'Моцарелла для пиццы', u: 'g', k: 280, p: 22, f: 21, c: 1, cat: 'dairy', q: 'моцарелла для пиццы', pr: [
+    mozz: { n: 'Моцарелла для пиццы', u: 'g', life: 10, k: 280, p: 22, f: 21, c: 1, cat: 'dairy', q: 'моцарелла для пиццы', pr: [
       { t: 'Моцарелла для пиццы Маркет Перекрёсток 250 г', w: 250, price: 288.99, slug: 'syr-myagkiy-market-perekrestok-motsarella-dlya-pitstsy-45-250-g' },
       { t: 'Моцарелла тёртая Cheese Gallery 150 г', w: 150, price: 169.99, slug: 'syr-rassol-nyy-cheese-gallery-motsarella-tertyy-40-150-g' }] },
     cheese: { n: 'Сыр ломтиками для бургера', u: 'g', k: 270, p: 13, f: 22, c: 4, cat: 'dairy', q: 'сыр ломтики', pr: [
       { t: 'Сыр Hochland Чизбургер ломтики 150 г', w: 150, price: 109.99, slug: 'syr-plavlenyy-hochland-chizburger-lomtiki-45-bzmzh-150-g-322bc8d' }] },
-    sweetYog: { n: 'Вкусный йогурт (с наполнителем)', u: 'g', k: 95, p: 3.2, f: 3, c: 13, cat: 'dairy', q: 'йогурт', pr: [
+    sweetYog: { n: 'Вкусный йогурт (с наполнителем)', u: 'g', life: 10, k: 95, p: 3.2, f: 3, c: 13, cat: 'dairy', q: 'йогурт', pr: [
       { t: 'Йогурт Коломенский черника-малина-манго 5% 170 г', w: 170, price: 94.99, slug: 'yogurt-kolomenskiy-chernika-malina-mango-5-170-g-04a10eb', k: 105, p: 3, f: 5, c: 12 },
       { t: 'Йогурт Viola Free малина-чёрная смородина 2,7% 180 г', w: 180, price: 74.99, slug: 'yogurt-viola-free-malina-chernaya-smorodina-2-7-bzmzh-180-g-2b1f347', k: 70, p: 3, f: 2.7, c: 8 },
       { t: 'Йогурт Актибио киви-клубника 3% 130 г', w: 130, price: 59.99, slug: 'yogurt-aktibio-kivi-klubnika-3-130-g', k: 95, p: 3, f: 3, c: 13 },
@@ -70,6 +72,11 @@ window.MENU_DATA = (function () {
       { t: 'Брокколи Маркет Перекрёсток 400 г', w: 400, price: 169.99, slug: 'kapusta-brokkoli-market-perekrestok-bystrozamorozhennaya-400-g', k: 28, p: 3, f: 0.4, c: 5 },
       { t: 'Фасоль стручковая Морозко 400 г', w: 400, price: 169.99, slug: 'fasol-struchkovaya-morozko-green-rezanaya-bystrozamorozhennaya-400-g-dab916d', k: 24, p: 2, f: 0.2, c: 4 },
       { t: 'Итальянская смесь Vитамин 400 г', w: 400, price: 219.99, slug: 'ovoschnaya-smes-vitamin-ital-yanskaya-svezhezamorozhennaya-400-g-a89fe33' }] },
+    chickenMince: { n: 'Фарш куриный', u: 'g', life: 2, freeze: true, k: 143, p: 17.4, f: 8.1, c: 0, cat: 'meat', q: 'фарш куриный', pr: [
+      { t: 'Фарш куриный Зелёная линия 400 г', w: 400, price: 214.99, slug: 'farsh-kurinyy-zelenaya-liniya-ohlazhdennyy-400-g-c0d336d' },
+      { t: 'Фарш из грудки индейки Индилайт 450 г', w: 450, price: 299.99, slug: 'farsh-iz-file-grudki-indilayt-ohlazhdennye-450-g', k: 115, p: 21, f: 3.5, c: 0, note: 'Постнее: минус ~45 ккал на порцию' }] },
+    drum: { n: 'Голени куриные (вес с костью)', u: 'g', life: 4, freeze: true, k: 115, p: 13, f: 7, c: 0, cat: 'meat', q: 'голень куриная', pr: [
+      { t: 'Голени цыплёнка Петелинка ~1 кг', w: 1000, price: 399.99, slug: 'goleni-tsyplenka-broylera-petelinka-ohlazhdennye-1-kg-1d8f46e', note: 'КБЖУ на вес с костью, с кожей' }] },
     potato: { n: 'Картофель', u: 'g', k: 77, p: 2, f: 0.4, c: 16.3, cat: 'veg', q: 'картофель', pr: [
       { t: 'Картофель на вес', kg: true, price: 31.99, slug: 'kartofel-75ad5b3' },
       { t: 'Картофель мытый ~1 кг', w: 1000, price: 79.99, slug: 'kartofel-mytyy-1-kg-52d7f32' }] },
@@ -79,32 +86,36 @@ window.MENU_DATA = (function () {
       { t: 'Морковь на вес', kg: true, price: 31.99, slug: 'morkov-a57889a' }] },
     garlic: { n: 'Чеснок', u: 'g', k: 0, p: 0, f: 0, c: 0, cat: 'veg', q: 'чеснок', min: 50, pr: [
       { t: 'Чеснок на вес', kg: true, price: 387.99, slug: 'chesnok-0e0bf62' }] },
-    cucumber: { n: 'Огурцы', u: 'g', k: 15, p: 0.8, f: 0.1, c: 2.8, cat: 'veg', q: 'огурцы', pr: [
+    cucumber: { n: 'Огурцы', u: 'g', life: 6, k: 15, p: 0.8, f: 0.1, c: 2.8, cat: 'veg', q: 'огурцы', pr: [
       { t: 'Огурцы гладкие на вес', kg: true, price: 289.99, slug: 'ogurtsy-gladkie-sredneplodnye-ceb206c' }] },
-    cherry: { n: 'Помидоры черри', u: 'g', k: 20, p: 0.9, f: 0.2, c: 3.9, cat: 'veg', q: 'помидоры', pr: [
+    cherry: { n: 'Помидоры черри', u: 'g', life: 6, k: 20, p: 0.9, f: 0.2, c: 3.9, cat: 'veg', q: 'помидоры', pr: [
       { t: 'Помидоры черри Медовые 200 г', w: 200, price: 199.99, slug: 'pomidory-cherri-medovye-krasnye-200-g-2d4222d' },
       { t: 'Помидоры черри красные 250 г', w: 250, price: 229.99, slug: 'pomidory-cherri-krasnye-250-g-0ab35bd' }] },
-    cabbage: { n: 'Капуста соломкой', u: 'g', k: 27, p: 1.8, f: 0.1, c: 4.7, cat: 'veg', q: 'капуста', pr: [
+    cabbage: { n: 'Капуста соломкой', u: 'g', life: 3, k: 27, p: 1.8, f: 0.1, c: 4.7, cat: 'veg', q: 'капуста', pr: [
       { t: 'Капуста соломка Маркет Перекрёсток 200 г', w: 200, price: 79.99, slug: 'kapusta-market-perekryostok-solomka-200-g-69ed327' }] },
     apple: { n: 'Яблоки', u: 'g', k: 47, p: 0.4, f: 0.4, c: 9.8, cat: 'veg', q: 'яблоки', pr: [
       { t: 'Яблоки сезонные на вес', kg: true, price: 99.99, slug: 'yabloki-sezonnye-692cb26' },
       { t: 'Яблоки Гала на вес', kg: true, price: 139.99, slug: 'yabloki-gala-0aeed62' }] },
-    banana: { n: 'Бананы', u: 'g', k: 77, p: 1.2, f: 0.4, c: 17, cat: 'veg', q: 'бананы', pr: [
+    banana: { n: 'Бананы', u: 'g', life: 5, k: 77, p: 1.2, f: 0.4, c: 17, cat: 'veg', q: 'бананы', pr: [
       { t: 'Бананы Эквадор ~1 кг', w: 1000, price: 139.99, slug: 'banany-ekvador-1-kg' }] },
     buck: { n: 'Гречка', u: 'g', k: 330, p: 12.6, f: 3.3, c: 62, cat: 'grain', q: 'гречка ядрица', pr: [
       { t: 'Гречка ядрица 900 г', w: 900, price: 63.99, slug: 'grechka-yadritsa-900-g-af521f2' },
       { t: 'Гречка Мистраль ядрица 900 г', w: 900, price: 125.99, slug: 'grechka-mistral-yadritsa-900-g-0cdf7aa' }] },
-    pasta: { n: 'Макароны из твёрдых сортов', u: 'g', k: 359, p: 12.5, f: 1.5, c: 71, cat: 'grain', q: 'макароны', pr: [
-      { t: 'Спагетти Barilla №5, 450 г', w: 450, price: 99.99, slug: 'makaronnye-izdeliya-barilla-spagetti-5-iz-tvyordyh-sortov-pshenitsy-450-g-5c1a057' },
-      { t: 'Спагетти Makfa 450 г', w: 450, price: 74.99, slug: 'makaronnye-izdeliya-makfa-spagetti-450-g-e81a3c5' }] },
+    pasta: { n: 'Макароны из твёрдых сортов', u: 'g', k: 359, p: 12.5, f: 1.5, c: 71, cat: 'grain', q: 'макароны', choose: 'Макароны', pr: [
+      { sn: 'Спагетти', t: 'Спагетти Barilla №5, 450 г', w: 450, price: 99.99, slug: 'makaronnye-izdeliya-barilla-spagetti-5-iz-tvyordyh-sortov-pshenitsy-450-g-5c1a057' },
+      { sn: 'Перья', t: 'Перья Маркет Перекрёсток 400 г', w: 400, price: 64.99, slug: 'makaronnye-izdeliya-market-per-ya-400-g-239cee2' },
+      { sn: 'Спирали', t: 'Спирали Роллтон 400 г', w: 400, price: 79.99, slug: 'makarony-rollton-spirali-s-olivkovym-maslom-400-g' },
+      { sn: 'Бантики', t: 'Бантики La Molisana Farfalle №66, 450 г', w: 450, price: 234.99, slug: 'makaronnye-izdeliya-la-molisana-farfalle-66-bantiki-450-g' },
+      { sn: 'Феттуччине', t: 'Феттуччине Barilla яичные 250 г', w: 250, price: 299.99, slug: 'makarony-barilla-fettuchchine-yaichnye-250-g-67a7833', k: 370, p: 14, f: 3.5, c: 69, note: 'Яичные гнёзда, варятся 4 минуты' },
+      { sn: 'Спагетти Makfa', t: 'Спагетти Makfa 450 г', w: 450, price: 74.99, slug: 'makaronnye-izdeliya-makfa-spagetti-450-g-e81a3c5' }] },
     oats: { n: 'Овсяные хлопья', u: 'g', k: 352, p: 12, f: 6, c: 60, cat: 'grain', q: 'овсяные хлопья', pr: [
       { t: 'Хлопья Ясно Солнышко овсяные №3, 350 г', w: 350, price: 109.99, slug: 'hlop-ya-yasno-solnyshko-ovsyanye-3-350-g' }] },
-    bread: { n: 'Хлеб зерновой', u: 'g', k: 240, p: 8, f: 3, c: 45, cat: 'grain', q: 'хлеб цельнозерновой', pr: [
+    bread: { n: 'Хлеб зерновой', u: 'g', life: 5, freeze: true, k: 240, p: 8, f: 3, c: 45, cat: 'grain', q: 'хлеб цельнозерновой', pr: [
       { t: 'Хлеб Аладушкин Гамбург зерновой, нарезка 400 г', w: 400, price: 88.99, slug: 'hleb-aladushkin-gamburg-zernovoy-na-zakvaske-rzhano-pshenichnyy-v-narezke-400-g-4018535' },
       { t: 'Хлеб Каравай Фермерский цельнозерновой 330 г', w: 330, price: 79.99, slug: 'hleb-karavay-fermerskiy-podovyy-tsel-nozernovoy-330-g' }] },
-    lavash: { n: 'Лаваш тонкий', u: 'g', k: 270, p: 9, f: 1.2, c: 56, cat: 'grain', q: 'лаваш тонкий', pr: [
+    lavash: { n: 'Лаваш тонкий', u: 'g', life: 6, freeze: true, k: 270, p: 9, f: 1.2, c: 56, cat: 'grain', q: 'лаваш тонкий', pr: [
       { t: 'Лаваш Коломенский армянский тонкий, 4 × 90 г', w: 360, price: 119.99, slug: 'lavash-kolomenskiy-vkusno-i-prosto-armyanskiy-tonkiy-bezdrozhzhevoy-90-g-h-4-sht' }] },
-    bun: { n: 'Булочки для бургеров', u: 'g', k: 280, p: 9, f: 5, c: 50, cat: 'grain', q: 'булочки для бургеров', pr: [
+    bun: { n: 'Булочки для бургеров', u: 'g', life: 4, freeze: true, k: 280, p: 9, f: 5, c: 50, cat: 'grain', q: 'булочки для бургеров', pr: [
       { t: 'Булочки Коломенский с кунжутом, 3 шт.', w: 180, price: 64.99, slug: 'bulochki-pshenichnye-kolomenskiy-s-kunzhutom-3-sht' },
       { t: 'Булочки Schulstad для бургера 168 г', w: 168, price: 113.99, slug: 'bulochka-schulstad-burgera-s-kunzhutom-168-g-ccd078b' }] },
     noodles: { n: 'Лапша для супа', u: 'g', k: 350, p: 11, f: 1.5, c: 70, cat: 'grain', q: 'вермишель паутинка', pr: [
@@ -115,6 +126,12 @@ window.MENU_DATA = (function () {
     tpaste: { n: 'Томатная паста', u: 'g', k: 100, p: 4.8, f: 0.5, c: 19, cat: 'grocery', q: 'томатная паста', spoon: [20, 'ст. л.'], pr: [
       { t: 'Томатная паста Помидорка 70 г', w: 70, price: 63.99, slug: 'tomatnaya-pasta-pomidorka-70-g-e75e279' },
       { t: 'Томатная паста Кухмастер 270 г', w: 270, price: 94.99, slug: 'tomatnaya-pasta-kuhmaster-ekstra-270-g' }] },
+    zefir: { n: 'Зефир', u: 'g', k: 315, p: 0.8, f: 0.1, c: 79, cat: 'grocery', q: 'зефир', pr: [
+      { t: 'Зефир Шармэль ванильный 255 г', w: 255, price: 200.99, slug: 'zefir-udarnitsa-sharmel-s-aromatom-vanili-255-g-a51367a' },
+      { t: 'Зефир Белёвский черносмородиновый 250 г', w: 250, price: 214.99, slug: 'zefir-belevskaya-pastil-naya-manufaktura-chernosmorodinovyy-250-g', k: 300, p: 1, f: 0.3, c: 73, note: 'Яблочный, без желатина' }] },
+    choc: { n: 'Горький шоколад 70–75%', u: 'g', k: 560, p: 8, f: 40, c: 34, cat: 'grocery', q: 'шоколад горький', pr: [
+      { t: 'Шоколад Россия горький 70% 75 г', w: 75, price: 149.99, slug: 'shokolad-rossiya-schedraya-dusha-rossiyskiy-gor-kiy-70-75-g-0dfd6d1' },
+      { t: 'Шоколад Бабаевский Элитный 75% 75 г', w: 75, price: 319.99, slug: 'shokolad-babaevskiy-elitnyy-gor-kiy-75-75-g-1de9dcf' }] },
     honey: { n: 'Мёд', u: 'g', k: 320, p: 0.8, f: 0, c: 80, cat: 'pantry', q: 'мёд', spoon: [8, 'ч. л.'], pr: [
       { t: 'Мёд Маркет Перекрёсток горный 500 г', w: 500, price: 259.99, slug: 'med-market-perekrestok-gornyy-natural-nyy-tsvetochnyy-500-g' }] },
     oil: { n: 'Масло растительное', u: 'g', k: 899, p: 0, f: 99.9, c: 0, cat: 'pantry', q: 'масло оливковое', spoon: [14, 'ст. л.'], pr: [
@@ -186,11 +203,15 @@ window.MENU_DATA = (function () {
       short: 'Сладкое на вечер по плану: баночка любимого йогурта.',
       desc: 'Вечерний десерт, который стоит в плане заранее: баночка йогурта с наполнителем. Совет: убери в морозилку на 30–40 минут, получится почти мороженое. Съел, почистил зубы, кухня закрыта.',
       ing: [['sweetYog', 140]], steps: ['Достань йогурт и ешь. Хочется похолоднее — заранее положи его в морозилку на 30–40 минут.'] },
-    { id: 'e_apple', t: 'e', n: 'Печёное яблоко с творогом', quick: true, time: 6, act: 3, keeps: 0,
-      short: 'Мягкое яблоко с творогом и мёдом из микроволновки.',
-      desc: 'Тёплый десерт за 5 минут: яблоко с творогом и мёдом внутри запекается в микроволновке до мягкости. На вкус как штрудель без теста.',
-      ing: [['apple', 180], ['tvorog', 60], ['honey', 5]],
-      steps: ['Срежь у яблока верхушку и вынь ложкой сердцевину.', 'Положи внутрь творог с мёдом (щепотка корицы — по желанию).', 'Поставь в микроволновку на 3–4 минуты, пока яблоко не станет мягким.'] },
+    { id: 'e_zef', t: 'e', n: 'Зефир с чаем', quick: true, time: 3, act: 1, keeps: 0,
+      short: 'Один зефир (две половинки) и большая кружка чая.',
+      desc: 'Самое простое сладкое на вечер: зефир почти без жира, поэтому одной штуки хватает, чтобы закрыть тягу к сладкому. Медленно, с горячим чаем. Пачки хватает на неделю.',
+      ing: [['zefir', 35]], steps: ['Завари чай.', 'Возьми один зефир, пачку сразу убери в шкаф.'],
+      tip: 'Пачку храни закрытой: зефир быстро сохнет.' },
+    { id: 'e_choc', t: 'e', n: 'Горький шоколад с чаем', quick: true, time: 3, act: 1, keeps: 0,
+      short: 'Четыре дольки горького шоколада и чай или кофе без сахара.',
+      desc: 'Четыре дольки шоколада 70–75%: он насыщает лучше молочного, и много его не съешь. Плитки хватает почти на неделю.',
+      ing: [['choc', 20]], steps: ['Отломи четыре дольки, плитку убери.', 'Ешь медленно, с чаем.'] },
     { id: 'e_kefir', t: 'e', n: 'Кефир с корицей', quick: true, time: 1, act: 1, keeps: 0,
       short: 'Самый лёгкий вариант, когда не голоден, но хочется «чего-нибудь».',
       desc: 'Стакан кефира с корицей. Подходит в дни, когда ужин был плотным.',
@@ -267,7 +288,31 @@ window.MENU_DATA = (function () {
       desc: 'Быстрая поджарка в духе азиатского вока, только на обычной сковороде: индейку обжариваешь на сильном огне, потом добавляешь овощи из заморозки и соевый соус. Для вечеров, когда нет сил.',
       ing: [['turkey', 170], ['vegmix', 200], ['soy', 10], ['oil', 5], ['garlic', 3]],
       steps: ['Нарежь индейку полосками.', 'Сильно разогрей сковороду с ложкой масла и обжарь индейку 5–6 минут до румяности.', 'Добавь замороженные овощи (не размораживая) и чеснок, жарь 6–8 минут, помешивая.', 'Влей соевый соус, перемешай и сними с огня. Солить не нужно, соус и так солёный.'],
-      tip: 'Чайная ложка кунжута сверху — для вида, это ещё +30 ккал.' }
+      tip: 'Чайная ложка кунжута сверху — для вида, это ещё +30 ккал.' },
+    { id: 'm_chcut', t: 'm', n: 'Куриные котлеты в духовке', time: 35, act: 15, keeps: 3, sides: ['potato', 'buck', 'pasta'], tag: 'batch',
+      short: 'Нежные котлеты из куриного фарша, запечённые на противне. Без масла и брызг.',
+      desc: 'Обычные домашние котлеты, только куриные и из духовки: мягкие, сочные, с золотистым верхом. Слепил, выложил на противень и 25 минут свободен. Рядом на том же противне можно запечь картошку.',
+      ing: [['chickenMince', 170], ['eggs', 0.2], ['onion', 20], ['oats', 6], ['cucumber', 100], ['spices', 1]],
+      steps: ['Разогрей духовку до 200°. Если гарнир картошка, нарежь её дольками, смешай с ложкой масла и солью и выложи на противень первой.', 'Натри лук на мелкой тёрке, смешай с фаршем, яйцом (одно на 800 г фарша), 2 ложками овсянки, солью и перцем.', 'Мокрыми руками слепи котлеты и выложи на пергамент.', 'Запекай 20–25 минут до золотистого цвета.', 'Подавай с гарниром и огурцом.'],
+      tip: 'Фарш липкий: держи рядом миску с холодной водой и смачивай руки.' },
+    { id: 'm_meatballs', t: 'm', n: 'Тефтели в томатном соусе', time: 40, act: 15, keeps: 3, sides: ['pasta', 'buck', 'potato'], tag: 'batch',
+      short: 'Тефтели из индейки, запечённые в томатном соусе прямо в форме.',
+      desc: 'Как в детском саду, только вкуснее: тефтели сначала подрумяниваются в духовке, потом заливаются томатами и доходят в соусе. Соус тут же становится подливой к макаронам или гречке. Хорошо разогреваются.',
+      ing: [['turkeyMince', 160], ['onion', 25], ['oats', 6], ['tomatoes', 150], ['tpaste', 10], ['garlic', 3], ['spices', 1]],
+      steps: ['Разогрей духовку до 200°.', 'Смешай фарш с тёртым луком, овсянкой, солью и перцем. Скатай шарики размером с грецкий орех и выложи в форму.', 'Запекай 15 минут.', 'Пока пекутся, смешай томаты с томатной пастой, чесноком, солью и щепоткой сахара.', 'Залей тефтели соусом и запекай ещё 15–20 минут.'],
+      tip: 'С куриным фаршем тоже получится, просто выбери его в покупках вместо индейки.' },
+    { id: 'm_legs', t: 'm', n: 'Куриные голени с картошкой', time: 50, act: 10, keeps: 3, sides: ['potato', 'buck'], tag: 'batch',
+      short: 'Голени в паприке и чесноке, запечённые на одном противне с картошкой.',
+      desc: 'Самое ленивое блюдо в меню: голени и картошку смешиваешь со специями и отправляешь в духовку на 45 минут. Корочка хрустящая, мясо отходит от кости. Две голени на порцию.',
+      ing: [['drum', 250], ['carrot', 40], ['garlic', 3], ['oil', 3], ['spices', 1]],
+      steps: ['Разогрей духовку до 200°.', 'Обсуши голени бумажным полотенцем, натри солью, паприкой и чесноком.', 'Нарежь картошку дольками и морковь кружками, смешай с ложкой масла и солью.', 'Выложи всё на противень с пергаментом в один слой и запекай 40–45 минут, пока голени не подрумянятся.'],
+      tip: 'Хочешь меньше калорий — сними с голеней кожу после запекания, это минус ~60 ккал.' },
+    { id: 'm_potbake', t: 'm', n: 'Картофельная запеканка с фаршем', time: 60, act: 20, keeps: 3, sides: ['none'], tag: 'batch',
+      short: 'Пюре, фарш с луком и сырная корочка в одной форме. Как пастуший пирог.',
+      desc: 'Домашняя запеканка: снизу фарш с луком, сверху пюре на молоке и немного моцареллы. Режется на порции, в контейнере хранится 3 дня и не теряет вкус при разогреве. Гарнир уже внутри.',
+      ing: [['potato', 250], ['beef', 100], ['onion', 30], ['milk', 50], ['mozz', 25], ['cucumber', 80], ['spices', 1]],
+      steps: ['Свари картошку, разомни с горячим молоком и солью в пюре.', 'Обжарь фарш с мелко нарезанным луком на сухой сковороде 8–10 минут, посоли и поперчи.', 'Разогрей духовку до 200°. В форму выложи фарш, сверху пюре, разровняй, посыпь моцареллой.', 'Запекай 20 минут до румяной корочки. Дай постоять 10 минут, тогда запеканка ровно режется.'],
+      tip: 'Говяжий фарш можно заменить на куриный, тогда будет на ~60 ккал легче.' }
   ];
 
   // Стартовые недели: [завтрак, обед, перекус, ужин, вечер]; обед/ужин — [блюдо, гарнир]
@@ -276,16 +321,16 @@ window.MENU_DATA = (function () {
     { name: 'Неделя 1', days: W([
       ['b_bowl', ['m_chicken', 'pasta'], 's_apple', ['m_fish', 'potato'], 'e_yog'],
       ['b_eggs', ['m_chicken', 'buck'], 's_banana', ['m_bolo', 'pasta'], 'e_yog'],
-      ['b_bowl', ['m_bolo', 'pasta'], 's_apple', ['m_cutlets', 'potato'], 'e_apple'],
+      ['b_bowl', ['m_bolo', 'pasta'], 's_apple', ['m_cutlets', 'potato'], 'e_zef'],
       ['b_eggs', ['m_cutlets', 'buck'], 's_yog', ['m_vici', 'buck'], 'e_yog'],
       ['b_bowl', ['m_cutlets', 'pasta'], 's_apple', ['m_shawarma', 'none'], 'e_yog'],
-      ['b_oat', ['m_kupech', 'none'], 's_tvorog', ['m_burger', 'none'], 'e_apple'],
+      ['b_oat', ['m_kupech', 'none'], 's_tvorog', ['m_burger', 'none'], 'e_choc'],
       ['b_bowl', ['m_kupech', 'none'], 's_apple', ['m_turkey', 'pasta'], 'e_yog']]) },
     { name: 'Неделя 2', days: W([
       ['b_eggs', ['m_honey', 'potato'], 's_banana', ['m_vici', 'potato'], 'e_yog'],
       ['b_oat', ['m_honey', 'buck'], 's_apple', ['m_soup', 'bread'], 'e_kefir'],
       ['b_eggs', ['m_soup', 'bread'], 's_yog', ['m_turkey', 'buck'], 'e_yog'],
-      ['b_oat', ['m_turkey', 'pasta'], 's_apple', ['m_fish', 'potato'], 'e_apple'],
+      ['b_oat', ['m_turkey', 'pasta'], 's_apple', ['m_fish', 'potato'], 'e_zef'],
       ['b_cass', ['m_turkey', 'buck'], 's_tvorog', ['m_pizza', 'none'], 'e_yog'],
       ['b_cass', ['m_bolo', 'pasta'], 's_apple', ['m_shawarma', 'none'], 'e_yog'],
       ['b_cass', ['m_bolo', 'pasta'], 's_banana', ['m_cutlets', 'potato'], 'e_yog']]) }
