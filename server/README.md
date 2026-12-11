@@ -19,6 +19,10 @@
 
 Разрешённые сайты задаются в `SYNC_ORIGINS` (по умолчанию `https://idaniil24.github.io`).
 
+## Где работает
+
+Сервер ihor (Debian 12, 194.36.177.214), адрес API: https://194-36-177-214.sslip.io (Caddy + Let's Encrypt). Вход по SSH только по ключу, ufw открыт на 22/80/443, fail2ban, автообновления безопасности.
+
 ## Бэкап
 
 Вся база — один файл `/var/lib/menu-sync/rooms.db`.
