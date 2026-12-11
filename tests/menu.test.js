@@ -314,3 +314,19 @@ test('синхронизация: пока шёл GET, локальная пра
   assert.equal(T.S.weeks[0].name, 'Моя');
   w.close();
 });
+
+test('пюре как гарнир и вечера зала прямо в «Плане»', () => {
+  const { w, T } = boot();
+  const m = T.macros('m_cutlets', 'mash', 'd'), p = T.macros('m_cutlets', 'potato', 'd');
+  assert.ok(m.k > p.k && m.k - p.k < 60, 'пюре чуть калорийнее запечённой картошки');
+  const ings = T.lines('m_cutlets', 'mash').map((l) => l.ing);
+  for (const i of ['potato', 'milk', 'butter']) assert.ok(ings.includes(i), i);
+  T.openModal({ id: 'm_fish', side: 'mash', count: 1 });
+  const steps = w.document.querySelector('.steps').textContent;
+  assert.match(steps, /пюре/); assert.match(steps, /Выложи рыбу на противень/); assert.ok(!/дольками/.test(steps));
+  T.closeModal();
+  w.location.hash = 'plan'; w.dispatchEvent(new w.HashChangeEvent('hashchange'));
+  w.document.querySelector('#view [data-busyday="2"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  assert.equal(T.S.busy[2], 1);
+  assert.ok(w.document.querySelector('#view [data-busyday="2"]').classList.contains('on'));
+});

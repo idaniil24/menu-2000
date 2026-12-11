@@ -593,7 +593,8 @@
         return `<li class="slot"><button type="button" class="sl" data-open="${di}:${k}"><span class="lab">${n}</span>${svgOf(id, side, 'art sm')}<span class="nm"><b>${esc(d.n)}</b><small>${sub}</small></span></button><button type="button" class="sw" data-swap="${di}:${k}" aria-label="Заменить: ${esc(n)}, ${DAYS_F[di]}" title="Заменить на другое">${ICON.swap}</button></li>`;
       }).join('')}</ul></article>`;
     }).join('');
-    return `${stats()}<p class="hint">Нажми на блюдо — откроется рецепт, продукты и замены. Стрелки справа меняют блюдо на случайное из того же раздела.</p><div class="days">${days}</div>`;
+    const hintBusy = bev.length ? `<p class="warn">В вечера, когда ты не готовишь, стоит готовка: ${bev.map((e) => `${dayShort(e.cook)} — «${esc(DISH[e.id].n)}»`).join(', ')}. Нажми «Перемешать неделю»: соберу её так, чтобы в эти вечера были только остатки вчерашней партии или филе Vici.</p>` : '';
+    return `${stats()}${busyRow()}${hintBusy}<p class="hint">Нажми на блюдо — откроется рецепт, продукты и замены. Стрелки справа меняют блюдо на случайное из того же раздела.</p><div class="days">${days}</div>`;
   }
 
   // «картофель 360 г (Ср), гречка 180 г (Чт, Пт)»
@@ -604,6 +605,8 @@
   }
   const mainFirst = (need) => (x, y) => (MAIN_CAT[D.ING[y].cat] || 0) - (MAIN_CAT[D.ING[x].cat] || 0) || need[y] - need[x];
   const buyTxt = (ing, q) => { const b = buy(ing, q); return b.packs ? `${b.packs} уп. (${D.ING[ing].u === 'pcs' ? b.q + ' шт.' : massTxt(b.q, D.ING[ing].u)})` : b.txt; };
+  // Вечера зала и дел: отмечаются и в «Плане», и в «Готовке»
+  const busyRow = () => `<div class="busyrow" role="group" aria-label="Вечера, когда не готовишь"><span>Вечером не готовлю (зал, дела):</span>${DAYS.map((n, i) => `<button type="button" class="chip sm ${S.busy[i] ? 'on' : ''}" data-busyday="${i}" aria-pressed="${!!S.busy[i]}">${n}</button>`).join('')}</div>`;
   function dayLabel(i) { return i < 0 ? 'Воскресенье, перед неделей' : DAYS_F[i]; }
   function viewCook() {
     const w = week(), ev = cookPlan(w), P = purchase(w), need = shopping(w), two = anyTwo();
@@ -645,10 +648,9 @@
     const lefts = rs.map((r) => [r.ing, leftover(r, need)]).filter(([, l]) => l);
     const tail = lefts.length ? `<section class="after"><h3>Что останется от упаковок</h3><ul>${lefts.map(([ing, l]) => `<li><b>${esc(D.ING[ing].n)}</b> — ~${l.txt}: ${esc(l.tip)}</li>`).join('')}</ul></section>` : '<section class="after"><h3>Что останется от упаковок</h3><p>Почти ничего: упаковки уходят целиком.</p></section>';
 
-    const busyRow = `<div class="busyrow" role="group" aria-label="Вечера, когда не готовишь"><span>Вечером не готовлю (зал, дела):</span>${DAYS.map((n, i) => `<button type="button" class="chip sm ${S.busy[i] ? 'on' : ''}" data-busyday="${i}" aria-pressed="${!!S.busy[i]}">${n}</button>`).join('')}</div>`;
     const bev = ev.filter(busyEv);
     const warn = bev.length ? `<p class="warn">В вечер, когда ты не готовишь, стоит готовка: ${bev.map((e) => `${dayShort(e.cook)} — «${esc(DISH[e.id].n)}»`).join(', ')}. Нажми «Перемешать неделю»: я соберу её так, чтобы в эти вечера были только остатки вчерашней партии или филе Vici.</p>` : '';
-    return `<div class="sect"><h2>Когда что готовить</h2><p class="lead">Считаю, что продукты приезжают в воскресенье. Блюда, которые хранятся, готовишь сразу на 2 приёма и не дальше чем на 2 дня вперёд: в карточке видно, сколько порций, что взять и до какого дня съесть. ${two ? `Порция девушки — ${Math.round(S.her * 100)}% твоей, а штучное (кофе, булочка, лист лаваша, баночка йогурта, зефир) — целиком. ` : ''}Миски, каши, перекусы и десерты собираются перед едой, их здесь нет.</p></div>${busyRow}${warn}${after}<ol class="cook">${groups.map((g) => `<li><h3>${dayLabel(g.day)}${g.day >= 0 && S.busy[g.day] ? ' <span class="busy">вечер занят</span>' : g.day < 0 && S.busy[6] ? ' <span class="busy">вечер занят</span>' : ''}</h3><div class="evs">${g.list.map((it) => {
+    return `<div class="sect"><h2>Когда что готовить</h2><p class="lead">Считаю, что продукты приезжают в воскресенье. Блюда, которые хранятся, готовишь сразу на 2 приёма и не дальше чем на 2 дня вперёд: в карточке видно, сколько порций, что взять и до какого дня съесть. ${two ? `Порция девушки — ${Math.round(S.her * 100)}% твоей, а штучное (кофе, булочка, лист лаваша, баночка йогурта, зефир) — целиком. ` : ''}Миски, каши, перекусы и десерты собираются перед едой, их здесь нет.</p></div>${busyRow()}${warn}${after}<ol class="cook">${groups.map((g) => `<li><h3>${dayLabel(g.day)}${g.day >= 0 && S.busy[g.day] ? ' <span class="busy">вечер занят</span>' : g.day < 0 && S.busy[6] ? ' <span class="busy">вечер занят</span>' : ''}</h3><div class="evs">${g.list.map((it) => {
       if (!it.e) return `<p class="remind"><b>Не забудь</b>${esc(it.txt)}</p>`;
       const e = it.e, i = it.i, d = DISH[e.id], b = batchInfo(e);
       const occ = e.occ.map((o) => DAYS[o.di] + ' ' + SLOT_GEN[o.k]).join(', ');
