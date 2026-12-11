@@ -1,0 +1,11 @@
+194-36-177-214.sslip.io {
+	request_body {
+		max_size 512KB
+	}
+	header {
+		X-Content-Type-Options nosniff
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	reverse_proxy 127.0.0.1:8787
+}

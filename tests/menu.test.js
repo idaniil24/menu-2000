@@ -1,0 +1,316 @@
+// Проверка логики меню: node --test tests/ (нужен jsdom, см. tests/README.md)
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { boot, dump } = require('./harness.js');
+
+const WEEKS = +(process.env.MENU_WEEKS || 1000);
+const CONFIGS = [];
+for (const kcal of [2000, 1800]) for (const busy of [[0, 0, 0, 0, 0, 0, 0], [0, 1, 0, 1, 0, 0, 0], [1, 0, 1, 0, 1, 0, 0]]) CONFIGS.push({ kcal, busy });
+// объекты из jsdom живут в другом realm: сравниваем через JSON
+const same = (a, b, msg) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b, msg);
+const ALL = (T) => T.SLOTS.map(([k]) => k);
+
+// Проверки одной недели; возвращает клетчатку по дням
+function checkWeek(T, days, tag) {
+  const lim = T.limits(), w = { days };
+  const fb = [];
+  days.forEach((d, di) => {
+    const t = T.dayTot(d);
+    assert.ok(t.k <= lim.cap + 1e-6, `${tag} день ${di}: ${t.k.toFixed(0)} ккал выше потолка ${lim.cap}`);
+    assert.ok(t.k >= lim.low - 1e-6, `${tag} день ${di}: ${t.k.toFixed(0)} ккал ниже ${lim.low}`);
+    assert.ok(t.p >= 110 - 1e-6, `${tag} день ${di}: белка ${t.p.toFixed(0)} г`);
+    if (di) assert.notEqual(d.s[0], days[di - 1].s[0], `${tag} день ${di}: перекус повторяет вчерашний`);
+    fb.push(t.fb);
+  });
+  for (const e of T.cookPlan(w)) {
+    const d = T.DISH[e.id], last = Math.max(...e.occ.map((o) => o.di));
+    assert.ok(e.occ.length <= T.capOf(d), `${tag}: партия ${e.id} на ${e.occ.length} приёма`);
+    if (d.t === 'm') assert.ok(e.occ.length <= 2, `${tag}: ${e.id} больше 2 приёмов`);
+    assert.ok(last - e.cook <= Math.max(d.keeps, 0), `${tag}: ${e.id} хранится дольше ${d.keeps} дн.`);
+    assert.ok(!T.busyEv(e), `${tag}: готовка ${e.id} в занятый вечер (день ${e.cook})`);
+    if (T.S.busy[(e.cook + 7) % 7] && e.when !== 'утром') assert.ok(d.lazy, `${tag}: в занятый вечер ${e.id}`);
+    assert.ok(!(e.when === 'утром' && e.occ[0].k === 'l'), `${tag}: обед готовится утром (${e.id})`);
+  }
+  return fb;
+}
+
+test('стартовые недели проходят все проверки', () => {
+  const { T } = boot();
+  T.S.weeks.forEach((wk, i) => {
+    const fb = checkWeek(T, wk.days, 'неделя ' + (i + 1));
+    const avg = fb.reduce((a, b) => a + b, 0) / 7;
+    assert.ok(avg >= 24, `клетчатка в среднем ${avg.toFixed(1)} г`);
+    assert.ok(Math.min(...fb) >= 15, `день с клетчаткой ${Math.min(...fb).toFixed(1)} г`);
+  });
+});
+
+test(`генератор: ${WEEKS} недель, 1800 и 2000 ккал, с занятыми вечерами и без`, () => {
+  const { T } = boot();
+  const per = Math.ceil(WEEKS / CONFIGS.length);
+  const all = [];
+  let seed = 1;
+  for (const c of CONFIGS) {
+    T.S.kcal = c.kcal; T.S.busy = c.busy.slice();
+    for (let i = 0; i < per; i++) {
+      const days = T.genWeek(T.rng(seed++));
+      const fb = checkWeek(T, days, `${c.kcal}/${c.busy.join('')}/#${i}`);
+      const avg = fb.reduce((a, b) => a + b, 0) / 7;
+      assert.ok(avg >= 20, `неделя ${c.kcal}/${c.busy.join('')}/#${i}: клетчатка ${avg.toFixed(1)} г в среднем`);
+      all.push(...fb);
+    }
+  }
+  const avg = all.reduce((a, b) => a + b, 0) / all.length;
+  assert.ok(avg >= 25, `средняя клетчатка ${avg.toFixed(1)} г`);
+});
+
+test('упаковки: никогда меньше нужного (кроме 5 г допуска) и без лишней упаковки', () => {
+  const { T } = boot();
+  for (const ing in T.D.ING) {
+    const I = T.D.ING[ing];
+    I.pr.forEach((p, pi) => {
+      T.S.prod[ing] = pi;
+      for (const q of [0.5, 1, 3, 4.9, 5, 5.1, 37, 99, 100, 101, 140, 255, 270, 300, 371, 512, 999, 1000, 1001, 1850, 4321]) {
+        const b = T.buy(ing, q);
+        if (p.kg) { assert.ok(b.q >= q, `${ing}: на вес меньше нужного`); continue; }
+        const tol = I.u === 'pcs' ? 0 : 5;
+        assert.ok(b.q >= q - tol - 1e-9, `${ing}/${pi}: ${b.packs} уп. по ${p.w} < ${q}`);
+        if (b.packs > 1) assert.ok((b.packs - 1) * p.w < q - tol, `${ing}/${pi}: лишняя упаковка на ${q}`);
+      }
+    });
+    delete T.S.prod[ing];
+  }
+});
+
+test('гарниры и свежее не теряются: покупки = сумма всех приёмов', () => {
+  const { T } = boot();
+  for (const two of [1, 0]) {
+    for (const k of ALL(T)) T.S.two[k] = two;
+    T.S.weeks.forEach((wk) => {
+      const direct = {};
+      wk.days.forEach((d) => { for (const k of ALL(T)) for (const l of T.rawLines(d[k][0], d[k][1])) direct[l.ing] = (direct[l.ing] || 0) + T.both(l, !!T.S.two[k]); });
+      const shop = T.shopping(wk), ev = {};
+      for (const e of T.cookPlan(wk)) { const b = T.batchInfo(e); for (const i in b.need) ev[i] = (ev[i] || 0) + b.need[i]; }
+      wk.days.forEach((d) => { for (const k of ALL(T)) if (T.DISH[d[k][0]].quick) for (const l of T.rawLines(d[k][0], d[k][1])) ev[l.ing] = (ev[l.ing] || 0) + T.both(l, !!T.S.two[k]); });
+      for (const i in direct) {
+        if (direct[i] === 0) continue;
+        assert.ok(Math.abs(shop[i] - direct[i]) < 1e-6, `${i}: в покупках ${shop[i]}, в приёмах ${direct[i]}`);
+        assert.ok(Math.abs(ev[i] - direct[i]) < 1e-6, `${i}: в партиях ${ev[i]}, в приёмах ${direct[i]}`);
+      }
+      const P = T.purchase(wk);
+      for (const i in P) { const r = P[i], later = r.later.reduce((t, x) => t + x.q, 0); assert.ok(Math.abs(r.now + later - r.need) < 1e-6, `${i}: сейчас + позже ≠ нужно`); }
+    });
+  }
+});
+
+test('окно блюда: «На всю партию» = сумма партии, «На этот приём» — один приём', () => {
+  const { w, T } = boot();
+  T.S.weeks.forEach((wk, wi) => {
+    T.S.cur = wi;
+    wk.days.forEach((d, di) => {
+      for (const k of ALL(T)) {
+        T.setModal({ di, k });
+        const md = T.modalData();
+        const e = T.DISH[d[k][0]].quick ? null : T.cookPlan(wk).find((x) => x.occ.some((o) => o.di === di && o.k === k));
+        const need = e ? T.batchInfo(e).need : {};
+        if (!e) for (const l of T.lines(d[k][0], d[k][1])) need[l.ing] = (need[l.ing] || 0) + T.both(l, !!T.S.two[k]);
+        for (const r of md.rows) assert.ok(Math.abs(r.total - (need[r.ing] || 0)) < 1e-6, `${wi}/${di}/${k} ${r.ing}`);
+        for (const i in need) if (need[i] > 0) assert.ok(md.rows.some((r) => r.ing === i), `${wi}/${di}/${k}: нет строки ${i}`);
+        T.openModal({ di, k });
+        const head = w.document.querySelector('.ing .ih span:last-child').textContent;
+        assert.equal(head, md.count === 1 ? 'На этот приём' : 'На всю партию');
+        T.closeModal();
+      }
+    });
+  });
+});
+
+test('штучное — целыми штуками: кофе, булочка, лаваш, йогурт, зефир, Vici, яйца', () => {
+  const { T } = boot();
+  const D = T.D, day = (b, l, s, d, e) => ({ b: [b], l, s: [s], d, e: [e] });
+  const wk = { days: Array.from({ length: 7 }, () => day('b_bowl', ['m_chicken', 'buck'], 's_apple', ['m_burger', 'none'], 'e_zef')) };
+  T.S.her = 0.85;
+  let need = T.shopping(wk);
+  assert.equal(need.coffee, 14, '14 чашек кофе на двоих за неделю');
+  assert.equal(need.bun, 14 * D.ING.bun.pcw / 1, 'по булочке на каждого');
+  assert.equal(need.zefir, 14 * D.ING.zefir.pr[0].pcw, 'по зефиру на каждого');
+  assert.equal(need.sweetYog, 14 * D.ING.sweetYog.pr[0].w, 'по целой баночке йогурта на каждого');
+  const one = { days: [day('b_eggs', ['m_shawarma', 'none'], 's_apple', ['m_vici', 'buck'], 'e_yog')] };
+  need = T.shopping(one);
+  assert.equal(need.eggs, 5, 'яйца: 3 тебе + 2 ей при 85%');
+  assert.equal(need.lavash, 2 * D.ING.lavash.pcw, 'лаваш: по листу');
+  assert.equal(need.vici, D.ING.vici.pr[0].w, 'Vici: одна пачка на ужин вдвоём');
+  T.S.her = 0.5; assert.equal(T.shopping(one).eggs, 4, 'при 50% ей одно яйцо');
+  T.S.her = 1; assert.equal(T.shopping(one).eggs, 6);
+  T.S.her = 0.85;
+  for (const k of ALL(T)) T.S.two[k] = 0;
+  need = T.shopping(one);
+  assert.equal(need.vici, D.ING.vici.pr[0].w / 2, 'один ест — полпачки');
+  assert.equal(need.eggs, 3); assert.equal(need.coffee, 1);
+  // её калории считаются отдельно и тоже со штучным целиком
+  for (const k of ALL(T)) T.S.two[k] = 1;
+  const h = T.macrosHer('e_zef', undefined, 'e'), m = T.macros('e_zef', undefined, 'e');
+  assert.ok(Math.abs(h.k - m.k) < 1e-9, 'зефир ей целиком');
+  assert.ok(T.dayTotHer(one.days[0]).k < T.dayTot(one.days[0]).k);
+});
+
+test('свежесть и магазин: поздний скоропорт — в Ленту, частично — делится', () => {
+  const { w, T } = boot();
+  const base = T.S.weeks[0].days[0];
+  const mk = (over) => Array.from({ length: 7 }, (_, i) => Object.assign(JSON.parse(JSON.stringify(base)), over[i] || {}));
+  // капуста (живёт 3 дня) нужна только в пятницу → сразу Лента
+  const wk = { id: 'w0', name: 't', days: mk({ 4: { d: ['m_shawarma', 'none'] } }) };
+  wk.days.forEach((d, i) => { if (i !== 4 && d.d[0] === 'm_shawarma') d.d = ['m_vici', 'buck']; if (d.d[0] === 'm_burger') d.d = ['m_vici', 'buck']; });
+  T.S.weeks[0] = wk; T.S.cur = 0;
+  let P = T.purchase(wk);
+  assert.equal(P.cabbage.where, 'l'); assert.equal(P.cabbage.auto, true); assert.equal(P.cabbage.now, 0);
+  // явный выбор человека сохраняется
+  T.S.where.cabbage = 'k'; P = T.purchase(wk); assert.equal(P.cabbage.where, 'k'); assert.equal(P.cabbage.later.length, 1);
+  delete T.S.where.cabbage;
+  // и напоминание в «Готовке»
+  w.location.hash = 'cook'; w.dispatchEvent(new w.HashChangeEvent('hashchange'));
+  const txt = w.document.querySelector('#view').textContent;
+  assert.match(txt, /Докупи в Ленте (сегодня, по дороге домой|к завтрашнему дню): капуста соломкой, 1 уп\. \(\d+ г\) — для «Домашняя шаурма»/);
+  // частичный случай: огурцы в понедельник и в воскресенье
+  const wk2 = { id: 'w0', name: 't', days: mk({ 0: { b: ['b_eggs'] }, 6: { b: ['b_fishtoast'] } }) };
+  T.S.weeks[0] = wk2;
+  P = T.purchase(wk2);
+  assert.ok(P.cucumber.now > 0 && P.cucumber.later.length > 0, 'огурцы: часть в воскресенье, часть позже');
+});
+
+test('разморозка: рыба к обеду, приготовленному утром, — с вечера', () => {
+  const { w, T } = boot();
+  const wk = T.S.weeks[0];
+  wk.days[3].l = ['m_fish', 'buck'];
+  T.S.prod.fish = 0; // минтай замороженный
+  w.location.hash = 'cook'; w.dispatchEvent(new w.HashChangeEvent('hashchange'));
+  const items = [...w.document.querySelectorAll('.cook > li')].map((li) => li.textContent);
+  const wed = items.find((t) => t.startsWith('Среда'));
+  assert.match(wed, /Вечером переложи из морозилки в холодильник: минтай.*К утру оттает, завтра «Рыба в духовке»/);
+});
+
+test('тексты: без корицы, без риса, без «на двоих», когда ест один', () => {
+  const { w, T } = boot();
+  const kef = T.DISH.e_kefir;
+  assert.equal(kef.n, 'Стакан кефира');
+  assert.ok(!/кориц/i.test(JSON.stringify(kef)));
+  assert.ok(!/кориц/i.test(JSON.stringify(T.D.DISHES)), 'корица в блюдах');
+  assert.equal(T.DISH.m_fish.n, 'Рыба в духовке');
+  assert.equal(T.DISH.m_legs.n, 'Куриные голени в духовке');
+  same(T.DISH.m_bolo.sides, ['pasta']);
+  assert.ok(!Object.values(T.D.ING).some((I) => /(^|\s)рис(\s|$|ов)/i.test(I.n)), 'рис в продуктах');
+  for (const k of ALL(T)) T.S.two[k] = 0;
+  for (const tab of ['plan', 'cook', 'shop']) {
+    w.location.hash = tab; w.dispatchEvent(new w.HashChangeEvent('hashchange'));
+    assert.ok(!/на двоих/.test(w.document.querySelector('#view').textContent), tab);
+  }
+  T.openModal({ id: 'm_chicken', count: 2 });
+  assert.ok(!/на двоих/.test(w.document.querySelector('#modal').textContent));
+  T.closeModal();
+});
+
+test('шаги без картошки, когда гарнир — гречка', () => {
+  const { w, T } = boot();
+  for (const id of ['m_fish', 'm_legs', 'm_chicken', 'm_chcut']) {
+    T.openModal({ id, side: 'buck', count: 1 });
+    const steps = w.document.querySelector('.steps').textContent;
+    assert.ok(!/картош/i.test(steps), id);
+    T.closeModal();
+  }
+});
+
+test('состояние: миграция, проверка отметок, потолок калорий', () => {
+  const { w, T } = boot({ storage: { 'menu.state.v1': JSON.stringify({ v: 1, weeks: [{ name: 'Старая', days: [] }], her: 0.8 }), 'menu.checked.v1': JSON.stringify({ '0:chicken': 1, '1:fish': 1, 'x:y': 1, '0:nope': 1, '0:beef': 2 }) } });
+  assert.equal(T.S.her, 0.85);
+  assert.equal(T.S.weeks[0].id, 'w0');
+  same(Object.keys(T.checked), ['w0:chicken']);
+  same(T.validChecked([1, 2]), {});
+  const big = {}; for (let i = 0; i < 2001; i++) big['w0:chicken' + 'abcdefghij'[i % 10]] = 1;
+  same(T.validChecked(big), {});
+  same(T.validChecked({ __proto__: { a: 1 }, 'w0:fish': 1, 'w0:fish ': 1 }), { 'w0:fish': 1 });
+  const st = T.valid({ weeks: [{ name: 'A', days: [] }], busy: [1, 0, 'x', 1], ban: { m_chicken: 1, nope: 1 }, where: { fish: 'l', beef: 'k', milk: 'x' } });
+  same(st.busy, [1, 0, 1, 1, 0, 0, 0]);
+  same(st.ban, { m_chicken: 1 });
+  same(st.where, { fish: 'l', beef: 'k' });
+  w.location.hash = 'rules'; w.dispatchEvent(new w.HashChangeEvent('hashchange'));
+  const inp = w.document.querySelector('#kcal');
+  inp.value = '900'; inp.dispatchEvent(new w.Event('change', { bubbles: true }));
+  assert.equal(T.S.kcal, 1200); assert.equal(w.document.querySelector('#kcal').value, '1200');
+  const inp2 = w.document.querySelector('#kcal');
+  inp2.value = '9000'; inp2.dispatchEvent(new w.Event('change', { bubbles: true }));
+  assert.equal(T.S.kcal, 4000);
+});
+
+test('баны: в каждом разделе остаётся минимум, генератор их не ставит', () => {
+  const { w, T } = boot();
+  const click = (sel) => w.document.querySelector(sel).dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  const bs = T.D.DISHES.filter((d) => d.t === 'b');
+  for (const d of bs) { T.openModal({ id: d.id, count: 1 }); click('[data-ban]'); T.closeModal(); }
+  assert.equal(bs.filter((d) => !T.S.ban[d.id]).length, 2, 'два завтрака остаются');
+  T.S.ban.m_chicken = 1; T.S.ban.m_pizza = 1;
+  for (let i = 0; i < 30; i++) {
+    const days = T.genWeek(T.rng(100 + i));
+    for (const d of days) for (const k of ALL(T)) assert.ok(!T.S.ban[d[k][0]] || T.DISH[d[k][0]].lazy, `${d[k][0]} забанен`);
+  }
+});
+
+test('замена из партии на 2 приёма — об этом говорится', () => {
+  const { w, T } = boot();
+  const wk = T.S.weeks[0];
+  const e = T.cookPlan(wk).find((x) => x.occ.length === 2 && T.DISH[x.id].t === 'm');
+  const o = e.occ[0];
+  w.document.querySelector(`[data-swap="${o.di}:${o.k}"]`).dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  assert.match(w.document.querySelector('#toast').textContent, /один из 2 приёмов партии/);
+});
+
+test('все вкладки и окна открываются, занятый вечер подсвечивается', () => {
+  const { w, T } = boot();
+  T.S.busy = [1, 1, 1, 1, 1, 1, 1];
+  for (const tab of ['plan', 'cook', 'shop', 'dishes', 'rules']) { w.location.hash = tab; w.dispatchEvent(new w.HashChangeEvent('hashchange')); assert.ok(w.document.querySelector('#view').innerHTML.length > 100); }
+  w.location.hash = 'cook'; w.dispatchEvent(new w.HashChangeEvent('hashchange'));
+  assert.ok(w.document.querySelector('.warn'), 'предупреждение про готовку в занятый вечер');
+  for (const d of T.D.DISHES) { T.openModal({ id: d.id, count: 3 }); T.closeModal(); }
+  // её строка в правилах и предупреждение при малой порции
+  T.S.her = 0.5; w.location.hash = 'rules'; w.dispatchEvent(new w.HashChangeEvent('hashchange'));
+  assert.match(w.document.querySelector('#herline').textContent, /У неё выходит ≈ [\d\s ]+ ккал и \d+ г белка в день/);
+  assert.match(w.document.querySelector('#herline').textContent, /меньше 1 200 ккал/);
+});
+
+test('синхронизация: правки без связи переживают перезагрузку', async () => {
+  const url = 'https://idaniil24.github.io/menu-2000/', syncUrl = 'https://sync.test';
+  const room = JSON.stringify({ code: 'abcdefghjkmn', rev: 3, dirty: false, last: '' });
+  const offline = () => Promise.reject(new TypeError('offline'));
+  // 1) первый телефон без связи: правка сохраняется локально и помечается как неотправленная
+  const a = boot({ url, syncUrl, fetch: offline, storage: { 'menu.room.v1': room } });
+  await new Promise((r) => setTimeout(r, 50));
+  a.T.S.kcal = 1900; a.T.save();
+  await new Promise((r) => setTimeout(r, 700));
+  const saved = dump(a.w);
+  assert.equal(JSON.parse(saved['menu.room.v1']).dirty, true);
+  a.w.close();
+  // 2) перезагрузка, связь есть: сначала отправляется своё, а не скачивается чужое
+  const calls = [];
+  const online = (u, o) => { calls.push({ u, m: o.method, body: o.body && JSON.parse(o.body) }); return Promise.resolve({ status: 200, json: () => Promise.resolve(o.method === 'PUT' ? { rev: 4 } : { rev: 3, data: {} }) }); };
+  const b = boot({ url, syncUrl, fetch: online, storage: saved });
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(calls[0].m, 'PUT');
+  assert.equal(calls[0].body.rev, 3);
+  assert.equal(calls[0].body.data.state.kcal, 1900);
+  assert.equal(b.T.room.dirty, false);
+  assert.equal(JSON.parse(b.w.localStorage.getItem('menu.room.v1')).rev, 4);
+  b.w.close();
+});
+
+test('синхронизация: пока шёл GET, локальная правка не затирается', async () => {
+  const url = 'https://idaniil24.github.io/menu-2000/', syncUrl = 'https://sync.test';
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const remote = { state: { weeks: [{ name: 'Чужая', days: [] }] }, checked: {} };
+  const fetch = (u, o) => (o.method === 'GET' ? gate.then(() => ({ status: 200, json: () => Promise.resolve({ rev: 9, data: remote }) })) : Promise.resolve({ status: 200, json: () => Promise.resolve({ rev: 10 }) }));
+  const { w, T } = boot({ url, syncUrl, fetch, storage: { 'menu.room.v1': JSON.stringify({ code: 'abcdefghjkmn', rev: 3, dirty: false, last: '' }) } });
+  await new Promise((r) => setTimeout(r, 20)); // GET ушёл и висит
+  T.S.weeks[0].name = 'Моя'; T.save();        // правка во время запроса
+  release();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(T.S.weeks[0].name, 'Моя');
+  w.close();
+});

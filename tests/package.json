@@ -1,0 +1,7 @@
+{
+  "name": "menu-2000-tests",
+  "private": true,
+  "description": "Проверочные тесты сайта меню",
+  "scripts": { "test": "cd .. && node --test tests/*.test.js" },
+  "devDependencies": { "jsdom": "^24.1.3" }
+}

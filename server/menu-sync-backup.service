@@ -1,0 +1,20 @@
+[Unit]
+Description=Menu-2000 daily database backup
+
+[Service]
+Type=oneshot
+# тот же динамический пользователь, что у menu-sync: файлы базы остаются его
+DynamicUser=yes
+User=menu-sync
+StateDirectory=menu-sync menu-sync-backup
+Environment=SYNC_DB=/var/lib/menu-sync/rooms.db
+Environment=BACKUP_DIR=/var/lib/menu-sync-backup
+ExecStart=/usr/bin/python3 /opt/menu-sync/backup.py
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+CapabilityBoundingSet=

@@ -5,14 +5,16 @@
 Слушает 127.0.0.1, наружу выставляется через Caddy (HTTPS).
 
 API (JSON):
-  GET  /api/health                 -> {"ok": true}
+  GET  /api/health                 -> {"ok": true}       (HEAD /api/health -> 200 без тела)
   POST /api/rooms                  -> {"code": "...", "rev": 0}           создать комнату
   GET  /api/rooms/<code>           -> {"rev": n, "data": {...}}           прочитать
-  PUT  /api/rooms/<code>  {"rev": n, "data": {...}}
+  PUT  /api/rooms/<code>  {"rev": n, "data": {"state": {...}, "checked": {...}}}
                                    -> {"rev": n+1}                         записать, если rev совпал
                                    -> 409 {"rev": m, "data": {...}}        если кто-то записал раньше
 Код комнаты — это и есть ключ доступа: кто знает код, тот видит и правит план.
 """
+import contextlib
+import ipaddress
 import json
 import os
 import re
@@ -29,55 +31,99 @@ ORIGINS = {o.strip() for o in os.environ.get("SYNC_ORIGINS", "https://idaniil24.
 MAX_BODY = 512 * 1024          # план с несколькими неделями весит десятки КБ
 MAX_ROOMS_PER_IP_HOUR = 5
 REQS_PER_IP_MINUTE = 240
+MAX_ROOMS = int(os.environ.get("SYNC_MAX_ROOMS", "2000"))
+EMPTY_ROOM_TTL = 24 * 3600         # созданная, но ни разу не записанная комната
+IDLE_ROOM_TTL = 180 * 24 * 3600    # комната, которую полгода никто не трогал
+MAX_BUCKET = 10000                 # сколько адресов помним для лимитов
 
 ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"  # без похожих символов
 CODE_RE = re.compile(r"^[a-z2-9]{12}$")
 
 _lock = threading.Lock()
-_hits = {}      # ip -> [timestamps] за последнюю минуту
-_creates = {}   # ip -> [timestamps] за последний час
+_hits = {}      # адрес -> [время запросов за последнюю минуту]
+_creates = {}   # адрес -> [время создания комнат за последний час]
 
 
 def db():
-    con = sqlite3.connect(DB_PATH, timeout=10)
+    con = sqlite3.connect(DB_PATH, timeout=10, isolation_level=None)  # транзакции открываем сами
     con.execute("PRAGMA journal_mode=WAL")
+    con.execute("PRAGMA busy_timeout=10000")
     return con
 
 
 def init_db():
-    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-    with db() as con:
+    os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
+    with contextlib.closing(db()) as con:
         con.execute("""CREATE TABLE IF NOT EXISTS rooms (
             code TEXT PRIMARY KEY, rev INTEGER NOT NULL, data TEXT NOT NULL,
             created INTEGER NOT NULL, updated INTEGER NOT NULL)""")
 
 
-def allow(bucket, ip, limit, window):
+def cleanup(con, now=None):
+    """Удаляет пустые комнаты старше суток и заброшенные комнаты старше полугода."""
+    now = int(now if now is not None else time.time())
+    con.execute("DELETE FROM rooms WHERE rev=0 AND created < ?", (now - EMPTY_ROOM_TTL,))
+    con.execute("DELETE FROM rooms WHERE updated < ?", (now - IDLE_ROOM_TTL,))
+
+
+def allow(bucket, key, limit, window):
+    """Скользящее окно на адрес. Старые адреса вытесняются по очереди, а не все сразу."""
     now = time.time()
     with _lock:
-        arr = [t for t in bucket.get(ip, []) if now - t < window]
+        arr = [t for t in bucket.pop(key, []) if now - t < window]
         ok = len(arr) < limit
         if ok:
             arr.append(now)
-        bucket[ip] = arr
-        if len(bucket) > 10000:   # не даём словарю расти бесконечно
-            bucket.clear()
+        bucket[key] = arr  # в конец словаря: порядок ключей = порядок последней активности
+        if len(bucket) > MAX_BUCKET:
+            for k in [k for k, v in bucket.items() if not v or now - v[-1] >= window]:
+                del bucket[k]
+            while len(bucket) > MAX_BUCKET:
+                del bucket[next(iter(bucket))]
         return ok
 
 
+def norm_ip(raw):
+    """IPv4 как есть, IPv6 — до сети /64 (у одного абонента их целая сеть)."""
+    try:
+        ip = ipaddress.ip_address(raw.strip().strip("[]"))
+    except ValueError:
+        return raw.strip()[:64] or "?"
+    if ip.version == 6:
+        if ip.ipv4_mapped:
+            return str(ip.ipv4_mapped)
+        return str(ipaddress.ip_network(f"{ip}/64", strict=False))
+    return str(ip)
+
+
+def valid_data(d):
+    return isinstance(d, dict) and isinstance(d.get("state"), dict) and isinstance(d.get("checked"), dict)
+
+
+class BadRequest(Exception):
+    pass
+
+
 class Handler(BaseHTTPRequestHandler):
-    server_version = "menu-sync/1"
+    server_version = "menu-sync"
+    sys_version = ""
+    timeout = 10                 # медленный клиент не держит поток дольше 10 секунд
+    protocol_version = "HTTP/1.0"
 
     def log_message(self, fmt, *args):  # без кодов комнат в логах
         pass
+
+    def version_string(self):  # без версии Python в заголовке Server
+        return self.server_version
 
     def client_ip(self):
         ip = self.client_address[0]
         if ip in ("127.0.0.1", "::1"):
             fwd = self.headers.get("X-Forwarded-For", "")
             if fwd:
-                ip = fwd.split(",")[0].strip()
-        return ip
+                # Caddy дописывает настоящий адрес в конец; всё, что левее, мог прислать сам клиент
+                ip = fwd.split(",")[-1]
+        return norm_ip(ip)
 
     def cors(self):
         origin = self.headers.get("Origin", "")
@@ -88,25 +134,34 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Headers", "Content-Type")
             self.send_header("Access-Control-Max-Age", "86400")
 
-    def reply(self, status, obj=None):
+    def reply(self, status, obj=None, head=False):
         body = b"" if obj is None else json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.cors()
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        if body:
+        if body and not head:
             self.wfile.write(body)
 
     def read_json(self):
-        n = int(self.headers.get("Content-Length") or 0)
-        if n <= 0 or n > MAX_BODY:
-            return None
         try:
-            return json.loads(self.rfile.read(n).decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
-            return None
+            n = int(self.headers.get("Content-Length") or "")
+        except ValueError:
+            raise BadRequest("bad length")
+        if n <= 0:
+            raise BadRequest("empty body")
+        if n > MAX_BODY:
+            raise BadRequest("too large")
+        raw = self.rfile.read(n)
+        if len(raw) != n:
+            raise BadRequest("short body")
+        try:
+            return json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            raise BadRequest("bad json")
 
     def guard(self):
         if not allow(_hits, self.client_ip(), REQS_PER_IP_MINUTE, 60):
@@ -114,8 +169,11 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return True
 
+    def path_only(self):
+        return self.path.split("?")[0]
+
     def room_code(self):
-        m = re.match(r"^/api/rooms/([^/?#]+)$", self.path.split("?")[0])
+        m = re.match(r"^/api/rooms/([^/?#]+)$", self.path_only())
         if not m or not CODE_RE.match(m.group(1)):
             return None
         return m.group(1)
@@ -123,17 +181,23 @@ class Handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self):
         self.send_response(204)
         self.cors()
+        self.send_header("Content-Length", "0")
         self.end_headers()
+
+    def do_HEAD(self):
+        if self.path_only() == "/api/health":
+            return self.reply(200, {"ok": True}, head=True)
+        self.reply(404, {"error": "not found"}, head=True)
 
     def do_GET(self):
         if not self.guard():
             return
-        if self.path.split("?")[0] == "/api/health":
+        if self.path_only() == "/api/health":
             return self.reply(200, {"ok": True})
         code = self.room_code()
         if not code:
             return self.reply(404, {"error": "not found"})
-        with db() as con:
+        with contextlib.closing(db()) as con:
             row = con.execute("SELECT rev, data FROM rooms WHERE code=?", (code,)).fetchone()
         if not row:
             return self.reply(404, {"error": "no such room"})
@@ -142,22 +206,32 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.guard():
             return
-        if self.path.split("?")[0] != "/api/rooms":
+        if self.path_only() != "/api/rooms":
             return self.reply(404, {"error": "not found"})
         if not allow(_creates, self.client_ip(), MAX_ROOMS_PER_IP_HOUR, 3600):
             return self.reply(429, {"error": "too many rooms"})
         now = int(time.time())
-        with db() as con:
-            for _ in range(5):
-                code = "".join(secrets.choice(ALPHABET) for _ in range(12))
-                try:
-                    con.execute("INSERT INTO rooms VALUES (?, 0, '{}', ?, ?)", (code, now, now))
-                    break
-                except sqlite3.IntegrityError:
-                    continue
-            else:
-                return self.reply(500, {"error": "try again"})
-        self.reply(201, {"code": code, "rev": 0})
+        status, out = 500, {"error": "try again"}
+        with contextlib.closing(db()) as con:
+            con.execute("BEGIN IMMEDIATE")
+            try:
+                cleanup(con, now)
+                if con.execute("SELECT COUNT(*) FROM rooms").fetchone()[0] >= MAX_ROOMS:
+                    status, out = 503, {"error": "server full"}
+                else:
+                    for _ in range(5):
+                        code = "".join(secrets.choice(ALPHABET) for _ in range(12))
+                        try:
+                            con.execute("INSERT INTO rooms VALUES (?, 0, '{}', ?, ?)", (code, now, now))
+                        except sqlite3.IntegrityError:
+                            continue
+                        status, out = 201, {"code": code, "rev": 0}
+                        break
+                con.execute("COMMIT")
+            except Exception:
+                con.execute("ROLLBACK")
+                raise
+        self.reply(status, out)
 
     def do_PUT(self):
         if not self.guard():
@@ -165,25 +239,57 @@ class Handler(BaseHTTPRequestHandler):
         code = self.room_code()
         if not code:
             return self.reply(404, {"error": "not found"})
-        body = self.read_json()
-        if not isinstance(body, dict) or not isinstance(body.get("rev"), int) or not isinstance(body.get("data"), dict):
-            return self.reply(400, {"error": "bad body"})
-        data = json.dumps(body["data"], ensure_ascii=False, separators=(",", ":"))
-        with db() as con:
+        try:
+            body = self.read_json()
+            if not isinstance(body, dict):
+                raise BadRequest("bad body")
+            rev = body.get("rev")
+            if type(rev) is not int or rev < 0 or not valid_data(body.get("data")):
+                raise BadRequest("bad body")
+            data = json.dumps(body["data"], ensure_ascii=False, separators=(",", ":"))
+        except (BadRequest, RecursionError, ValueError):
+            self.close_connection = True
+            return self.reply(400, {"error": "bad request"})
+        status, out = 500, {"error": "try again"}
+        with contextlib.closing(db()) as con:
             con.execute("BEGIN IMMEDIATE")
-            row = con.execute("SELECT rev, data FROM rooms WHERE code=?", (code,)).fetchone()
-            if not row:
-                return self.reply(404, {"error": "no such room"})
-            if row[0] != body["rev"]:
-                return self.reply(409, {"rev": row[0], "data": json.loads(row[1])})
-            con.execute("UPDATE rooms SET rev=rev+1, data=?, updated=? WHERE code=?", (data, int(time.time()), code))
-        self.reply(200, {"rev": row[0] + 1})
+            try:
+                row = con.execute("SELECT rev, data FROM rooms WHERE code=?", (code,)).fetchone()
+                if not row:
+                    status, out = 404, {"error": "no such room"}
+                elif row[0] != rev:
+                    status, out = 409, {"rev": row[0], "data": json.loads(row[1])}
+                else:
+                    con.execute("UPDATE rooms SET rev=rev+1, data=?, updated=? WHERE code=?", (data, int(time.time()), code))
+                    status, out = 200, {"rev": row[0] + 1}
+                con.execute("COMMIT")
+            except Exception:
+                con.execute("ROLLBACK")
+                raise
+        self.reply(status, out)  # ответ уже после транзакции: медленный клиент не держит блокировку базы
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 64
+
+
+def janitor():
+    while True:
+        time.sleep(3600)
+        try:
+            with contextlib.closing(db()) as con:
+                cleanup(con)
+        except sqlite3.Error:
+            pass
 
 
 def main():
     init_db()
-    srv = ThreadingHTTPServer((HOST, PORT), Handler)
-    srv.daemon_threads = True
+    with contextlib.closing(db()) as con:
+        cleanup(con)
+    threading.Thread(target=janitor, daemon=True).start()
+    srv = Server((HOST, PORT), Handler)
     print(f"menu-sync on {HOST}:{PORT}, db {DB_PATH}, origins {sorted(ORIGINS)}", flush=True)
     srv.serve_forever()
 
