@@ -126,6 +126,10 @@ button { cursor: pointer; }
 .evs { display: grid; gap: 8px; }
 .ev { display: grid; grid-template-columns: 72px 1fr; gap: 12px; align-items: center; text-align: left; border: 1px solid var(--line); background: var(--bg); border-radius: 14px; padding: 8px 12px 8px 8px; }
 .ev:hover { border-color: var(--accent); }
+.ctag { display: block; color: var(--accent); font-size: 12px; }
+.shape { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 4px; }
+.shape .chip { min-height: 32px; padding: 0 10px; font-size: 12px; }
+.shape .chip[disabled] { opacity: .4; cursor: default; }
 .ev > span { display: grid; gap: 2px; min-width: 0; }
 .ev small { color: var(--accent); font-weight: 600; font-size: 12px; }
 .ev b { font-size: 16px; }

@@ -20,6 +20,10 @@
   const LS_KEY = 'menu.state.v1', LS_CHECK = 'menu.checked.v1';
   const HER0 = 0.85;
   const SPLIT_K = ['b', 'e']; // приёмы, где у неё может быть своё блюдо
+  const GRP_RE = /^([0-6][ld])([0-6][ld])?$/;
+  const slotKey = (di, k) => di + k;
+  const parseKey = (s) => ({ di: +s[0], k: s[1] });
+  const grpSlots = (g) => (g.length > 2 ? [g.slice(0, 2), g.slice(2)] : [g]).map(parseKey);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const $ = (s, el) => (el || document).querySelector(s);
   const fmt = (n) => Math.round(n).toLocaleString('ru-RU');
@@ -70,7 +74,8 @@
           if (d.her && typeof d.her === 'object') for (const k of SPLIT_K) if (Array.isArray(d.her[k]) && DISH[d.her[k][0]] && DISH[d.her[k][0]].t === TYPE[k]) (o.her = o.her || {})[k] = slotVal(d.her[k], k, o[k]);
           return o;
         }),
-        cheat: Array.from({ length: 7 }, (_, di) => (w && Array.isArray(w.cheat) && w.cheat[di] ? 1 : 0))
+        cheat: Array.from({ length: 7 }, (_, di) => (w && Array.isArray(w.cheat) && w.cheat[di] ? 1 : 0)),
+        g: w && Array.isArray(w.g) ? [...new Set(w.g.filter((g) => typeof g === 'string' && GRP_RE.test(g) && shapeOf(grpSlots(g))))].slice(0, 14) : null
       };
     });
     out.cur = Math.min(Math.max(0, st.cur | 0), out.weeks.length - 1);
@@ -177,16 +182,44 @@
   // Вечер, когда человек не готовит (воскресенье перед неделей — по воскресенью); в чит-мил тоже не готовим
   const busyDay = (day) => !!S.busy[(day + 7) % 7];
   const offEve = (w, day) => busyDay(day) || cheatOf(w, day);
+  // Партии обедов и ужинов, заданные явно: w.g — строки вида '0l1l' (обед пн + обед вт), '2l2d', '4d'
+  // Можно ли так сложить приёмы: один приём, обед+ужин в один день, два обеда или два ужина подряд
+  function shapeOf(sl) {
+    if (sl.length === 1) return 'one';
+    const [a, b] = sl;
+    if (a.di === b.di && a.k === 'l' && b.k === 'd') return 'ld';
+    if (a.k === b.k && b.di === a.di + 1) return a.k === 'l' ? 'll' : 'dd';
+    return null;
+  }
+  function groupsMap(w) {
+    const m = new Map();
+    if (!Array.isArray(w.g)) return m;
+    for (const g of w.g) { const sl = grpSlots(g); if (sl.some((o) => m.has(slotKey(o.di, o.k)))) continue; sl.forEach((o) => m.set(slotKey(o.di, o.k), sl)); }
+    return m;
+  }
+  // Когда готовить партию: обед — накануне вечером, ужин — к ужину (потом может сдвинуться на вечер раньше)
+  const cookFor = (d, o) => (d.keeps === 0 && o.k !== 'd' ? { cook: o.di, when: 'утром' } : o.k === 'd' ? { cook: o.di, when: 'к ужину' } : { cook: o.di - 1, when: 'вечером' });
+  const fitsShape = (d, sl) => { if (d.quick) return false; if (sl.length === 1) return true; if (d.keeps === 0 || sl.length > capOf(d)) return false; const c = cookFor(d, sl[0]); return sl[sl.length - 1].di - c.cook <= d.keeps; };
   function cookPlan(w) {
-    const ev = [], open = {};
+    const ev = [], open = {}, G = groupsMap(w), done = new Set();
     w.days.forEach((day, di) => {
       if (cheatOf(w, di)) return;
       for (const [k] of SLOTS) for (const x of eaters(day, k)) {
         const { id, side, who } = x, d = DISH[id];
         if (d.quick) continue;
         const occ = { di, k, side, who };
+        const key = slotKey(di, k);
+        if (done.has(key)) continue;
+        if (G.has(key) && TYPE[k] === 'm') {
+          const sl = G.get(key).filter((o) => !cheatOf(w, o.di));
+          if (sl.every((o) => w.days[o.di][o.k][0] === id) && fitsShape(d, sl)) {
+            sl.forEach((o) => done.add(slotKey(o.di, o.k)));
+            ev.push({ id, ...cookFor(d, sl[0]), occ: sl.map((o) => ({ di: o.di, k: o.k, side: w.days[o.di][o.k][1], who })), fixed: true });
+            continue;
+          }
+        }
         const cur = open[id];
-        if (d.keeps > 0 && cur && di - cur.cook <= d.keeps && cur.occ.length < capOf(d)) { cur.occ.push(occ); continue; }
+        if (d.keeps > 0 && cur && !cur.fixed && di - cur.cook <= d.keeps && cur.occ.length < capOf(d)) { cur.occ.push(occ); continue; }
         const e = { id, cook: k === 'd' ? di : di - 1, when: k === 'd' ? 'к ужину' : 'вечером', occ: [occ] };
         if (d.keeps === 0 && k !== 'd') { e.cook = di; e.when = 'утром'; }
         ev.push(e);
@@ -214,6 +247,65 @@
     for (const e of ev) e.off = e.when !== 'утром' && cheatOf(w, e.cook);
     const rank = { 'утром': 0, 'к ужину': 1, 'вечером': 2 };
     return ev.sort((a, b) => a.cook - b.cook || rank[a.when] - rank[b.when]);
+  }
+  // Партии обедов и ужинов недели в виде строк (по текущему плану готовки)
+  const mainGroups = (w) => cookPlan(w).filter((e) => DISH[e.id].t === 'm').map((e) => e.occ.map((o) => slotKey(o.di, o.k)).join(''));
+  const SHAPES = [['one', '2 порции'], ['ld', 'обед + ужин'], ['ll', 'обед + обед завтра'], ['dd', 'ужин + ужин завтра']];
+  // Какие приёмы займёт партия, если сложить её по-другому (от первого приёма партии)
+  function shapeSlots(a, shape) {
+    if (shape === 'one') return [a];
+    if (shape === 'ld') return [{ di: a.di, k: 'l' }, { di: a.di, k: 'd' }];
+    const k = shape === 'll' ? 'l' : 'd';
+    return [{ di: a.di, k }, { di: a.di + 1, k }];
+  }
+  function shapeOk(w, a, id, shape) {
+    const tg = shapeSlots(a, shape);
+    return tg.every((o) => o.di >= 0 && o.di < 7 && !cheatOf(w, o.di)) && fitsShape(DISH[id], tg);
+  }
+  // Другое блюдо для освободившихся приёмов: партийное, по калориям ближе к прежнему, лучше то, чего нет в неделе
+  function pickNew(w, ref, excl) {
+    const inWeek = new Set(w.days.flatMap((d) => [d.l[0], d.d[0]]));
+    const kc0 = macros(ref, DISH[ref].sides ? DISH[ref].sides[0] : undefined, 'l').k;
+    const pool = D.DISHES.filter((d) => d.tag === 'batch' && !S.ban[d.id] && !excl.includes(d.id));
+    pool.sort((x, y) => (inWeek.has(x.id) ? 1 : 0) - (inWeek.has(y.id) ? 1 : 0) || Math.abs(macros(x.id, x.sides ? x.sides[0] : undefined, 'l').k - kc0) - Math.abs(macros(y.id, y.sides ? y.sides[0] : undefined, 'l').k - kc0));
+    return (pool[0] || DISH[ref]).id;
+  }
+  // Сложить партию по-другому. Соседние приёмы, которые освободились или были заняты, собираются в новые партии.
+  function reshape(w, a, shape) {
+    if (!Array.isArray(w.g)) w.g = mainGroups(w);
+    const G = groupsMap(w), cur = G.get(slotKey(a.di, a.k)) || [a];
+    const id = w.days[a.di][a.k][0];
+    if (!shapeOk(w, a, id, shape)) return false;
+    const tg = shapeSlots(a, shape), tk = new Set(tg.map((o) => slotKey(o.di, o.k)));
+    const aff = [cur];
+    for (const o of tg) { const g = G.get(slotKey(o.di, o.k)); if (g && !aff.includes(g)) aff.push(g); else if (!g && !aff.some((x) => x.some((y) => y.di === o.di && y.k === o.k))) aff.push([o]); }
+    const affKeys = new Set(aff.flat().map((o) => slotKey(o.di, o.k)));
+    const side = (o) => w.days[o.di][o.k][1];
+    const moved = aff.slice(1).map((g) => [w.days[g[0].di][g[0].k][0], side(g[0])]).filter(([x]) => x !== id);
+    const orph = aff.flat().filter((o) => !tk.has(slotKey(o.di, o.k))).filter((o, i, arr) => arr.findIndex((x) => x.di === o.di && x.k === o.k) === i)
+      .sort((x, y) => x.di - y.di || (x.k === 'l' ? 0 : 1) - (y.k === 'l' ? 0 : 1));
+    const put = (o, did, sd) => { const dd = DISH[did]; w.days[o.di][o.k] = dd.sides ? [did, sd && dd.sides.includes(sd) ? sd : (dd.sides.includes(side(o)) ? side(o) : dd.sides[0])] : [did]; };
+    const keepSide = side(a);
+    tg.forEach((o) => put(o, id, keepSide));
+    const out = [tg.map((o) => slotKey(o.di, o.k)).join('')], used = new Set(), excl = [id];
+    for (const o of orph) {
+      if (used.has(o)) continue; used.add(o);
+      const p = orph.find((x) => !used.has(x) && ((x.k === o.k && x.di === o.di + 1) || (x.di === o.di && o.k === 'l' && x.k === 'd')));
+      const grp = p ? [o, p] : [o]; if (p) used.add(p);
+      let [did, sd] = moved.shift() || [pickNew(w, id, excl.concat(moved.map((m) => m[0])))];
+      excl.push(did);
+      if (!fitsShape(DISH[did], grp)) { grp.forEach((x, i) => { const dj = i ? pickNew(w, did, excl) : did; excl.push(dj); put(x, dj, sd); out.push(slotKey(x.di, x.k)); }); continue; }
+      grp.forEach((x) => put(x, did, sd));
+      out.push(grp.map((x) => slotKey(x.di, x.k)).join(''));
+    }
+    w.g = w.g.filter((g) => !grpSlots(g).some((o) => affKeys.has(slotKey(o.di, o.k)))).concat(out);
+    return true;
+  }
+  // Убрать приём из его партии: остальные приёмы партии становятся отдельными
+  function splitGroup(w, di, k) {
+    if (!Array.isArray(w.g)) w.g = mainGroups(w);
+    const key = slotKey(di, k), g = w.g.find((x) => grpSlots(x).some((o) => slotKey(o.di, o.k) === key));
+    if (g) w.g = w.g.filter((x) => x !== g).concat(grpSlots(g).map((o) => slotKey(o.di, o.k)));
   }
   function eventOf(di, k, who) { return cookPlan(week()).find((e) => e.occ.some((o) => o.di === di && o.k === k && (!who || o.who === who || o.who === 'both'))); }
   const busyEv = (e) => e.when !== 'утром' && (busyDay(e.cook) || !!e.off) && !DISH[e.id].lazy;
@@ -715,7 +807,8 @@
 
   const herSplit = () => SPLIT_K.some((k) => S.split[k] && S.two[k]);
   function viewPlan() {
-    const w = week(), bev = cookPlan(w).filter(busyEv);
+    const w = week(), evAll = cookPlan(w), bev = evAll.filter(busyEv);
+    const cookTag = (di, k) => { const e = evAll.find((x) => x.occ.some((o) => o.di === di && o.k === k && o.who !== 'her')); if (!e) return ''; const n = batchInfo(e).n; return `<span class="ctag">${e.cook === di && e.when !== 'вечером' ? 'готовишь сегодня ' + (e.when === 'утром' ? 'утром' : 'к ужину') : 'готовишь ' + (e.cook === di - 1 ? 'вчера' : dayShort(e.cook)) + ' вечером'} · ${n} ${plural(n, 'порция', 'порции', 'порций')}</span>`; };
     const days = w.days.map((day, di) => {
       const cheat = cheatOf(w, di), cbox = `<label class="cheat"><input type="checkbox" data-cheat="${di}" ${cheat ? 'checked' : ''}><span>Чит-мил</span></label>`;
       if (cheat) return `<article class="day cheatday"><header><h3>${DAYS_F[di]}</h3>${cbox}</header><p class="cheatnote">День без готовки: едите что хочется, дома ничего не готовим. Блюда этого дня не попадают в готовку и покупки.</p></article>`;
@@ -728,7 +821,7 @@
         const [id, side] = day[k], d = DISH[id];
         const pk = pickOf(id);
         const sideTxt = d.sides && side && side !== 'none' ? (side === 'pasta' && prodOf('pasta').sn ? prodOf('pasta').sn : D.SIDES[side].n).toLowerCase() + ' · ' : '';
-        const sub = (pk && pk.sn ? pk.sn.toLowerCase() + ' · ' : '') + sideTxt + kc(id, side, k) + ' ккал';
+        const sub = (pk && pk.sn ? pk.sn.toLowerCase() + ' · ' : '') + sideTxt + kc(id, side, k) + ' ккал' + (TYPE[k] === 'm' ? cookTag(di, k) : '');
         const h = herDish(day, k), hd = h && DISH[h[0]];
         const herLi = h ? `<li class="slot her"><button type="button" class="sl" data-open="${di}:${k}:her"><span class="lab">Ей</span>${svgOf(h[0], h[1], 'art sm')}<span class="nm"><b>${esc(hd.n)}</b><small>${fmt(macrosHer(h[0], h[1], k).k)} ккал</small></span></button><button type="button" class="sw" data-swap="${di}:${k}:her" aria-label="Заменить её ${SLOT_GEN[k]}, ${DAYS_F[di]}" title="Заменить на другое">${ICON.swap}</button></li>` : '';
         return `<li class="slot${h ? ' his' : ''}"><button type="button" class="sl" data-open="${di}:${k}"><span class="lab">${n}${h ? '<i>тебе</i>' : ''}</span>${svgOf(id, side, 'art sm')}<span class="nm"><b>${esc(d.n)}</b><small>${sub}</small></span></button><button type="button" class="sw" data-swap="${di}:${k}" aria-label="Заменить: ${esc(n)}, ${DAYS_F[di]}" title="Заменить на другое">${ICON.swap}</button></li>${herLi}`;
@@ -738,6 +831,14 @@
     return `${stats()}${busyRow()}${hintBusy}<p class="hint">Нажми на блюдо — откроется рецепт, продукты и замены. Стрелки справа меняют блюдо на случайное из того же раздела. «Чит-мил» у дня — день без готовки: он не попадает в готовку и покупки.</p><div class="days">${days}</div>`;
   }
 
+  // Выбор, как съесть партию: 2 порции или 4 (обед+ужин, два обеда, два ужина)
+  function shapeRow(e) {
+    const w = week(), a = e.occ[0], cur = shapeOf(e.occ.map((o) => ({ di: o.di, k: o.k })));
+    return `<div class="shape" role="group" aria-label="Как съесть партию «${esc(DISH[e.id].n)}»">${SHAPES.map(([sh, n]) => {
+      const ok = sh === cur || shapeOk(w, a, e.id, sh);
+      return `<button type="button" class="chip sm ${sh === cur ? 'on' : ''}" data-shape="${a.di}:${a.k}:${sh}" aria-pressed="${sh === cur}" ${ok ? '' : 'disabled'}>${sh === 'one' ? n : '4 порции: ' + n}</button>`;
+    }).join('')}</div>`;
+  }
   // «картофель 360 г (Ср), гречка 180 г (Чт, Пт)»
   function byDays(list) {
     const g = new Map();
@@ -799,7 +900,7 @@
       const sides = byDays(b.sides), fresh = byDays(b.fresh);
       const por = porTxt(b);
       const until = d.keeps && b.last > e.cook ? ` · разложи в ${b.n} ${plural(b.n, 'контейнер', 'контейнера', 'контейнеров')}, съесть до ${DAYS_GEN[b.last]} включительно` : ' · есть сразу';
-      return `<button type="button" class="ev ${busyEv(e) ? 'bad' : ''}" data-cook="${i}">${svgOf(e.id, e.occ[0].side, 'art md')}<span><small>${e.when}</small><b>${esc(d.n)}</b><span>${e.occ.length > 1 ? 'Сразу на ' + e.occ.length + ' приёма: ' : 'На '}${occ}</span><span class="por">${por}${until}</span>${take.length ? `<span class="mut">Возьми: ${take.join(', ')}</span>` : ''}${sides ? `<span class="mut">Гарниры: ${sides}</span>` : ''}${fresh ? `<span class="mut">К столу свежим, не в контейнер: ${fresh}</span>` : ''}<span class="mut">${d.time} мин, из них руками ~${actFor(d, b.n)}</span>${busyEv(e) ? '<span class="warnline">Этот вечер у тебя занят</span>' : ''}</span></button>`;
+      return `<button type="button" class="ev ${busyEv(e) ? 'bad' : ''}" data-cook="${i}">${svgOf(e.id, e.occ[0].side, 'art md')}<span><small>${e.when}</small><b>${esc(d.n)}</b><span>${e.occ.length > 1 ? 'Сразу на ' + e.occ.length + ' приёма: ' : 'На '}${occ}</span><span class="por">${por}${until}</span>${take.length ? `<span class="mut">Возьми: ${take.join(', ')}</span>` : ''}${sides ? `<span class="mut">Гарниры: ${sides}</span>` : ''}${fresh ? `<span class="mut">К столу свежим, не в контейнер: ${fresh}</span>` : ''}<span class="mut">${d.time} мин, из них руками ~${actFor(d, b.n)}</span>${busyEv(e) ? '<span class="warnline">Этот вечер у тебя занят</span>' : ''}</span></button>${d.t === 'm' ? shapeRow(e) : ''}`;
     }).join('')}</div></li>`).join('')}</ol>${tail}`;
   }
 
@@ -904,7 +1005,8 @@
     const chooseIngs = [...new Set(lines(id, side).map((l) => l.ing))].filter((i) => D.ING[i].choose);
     const pickBlock = chooseIngs.map((ci) => { const cp = prodOf(ci); return `<div class="sides"><span>${D.ING[ci].choose}</span>${D.ING[ci].pr.map((x, i) => `<button type="button" class="chip ${i === (S.prod[ci] || 0) ? 'on' : ''}" data-pickprod="${ci}:${i}">${esc(x.sn || x.t)}</button>`).join('')}</div><p class="mut small pnote">${esc(cp.t)}${cp.note ? '. ' + esc(cp.note) : ''}. Выбор действует на все блюда недели и на список покупок.</p>`; }).join('');
     const sideBlock = pickBlock + (d.sides && d.sides.length > 1 ? `<div class="sides"><span>Гарнир</span>${d.sides.map((s) => `<button type="button" class="chip ${s === side ? 'on' : ''}" data-side="${s}">${D.SIDES[s].n}</button>`).join('')}</div>` : '');
-    const cnt = ctx ? `<p class="mut">${md.about}.</p>` : `<div class="cnt"><span>Продукты на</span><button type="button" class="ghost sq" data-cnt="-1" aria-label="Меньше">−</button><b>${count}</b><button type="button" class="ghost sq" data-cnt="1" aria-label="Больше">+</button><span>${plural(count, 'приём', 'приёма', 'приёмов')}${two ? ' на двоих' : ''}</span></div>`;
+    const me = ctx && d.t === 'm' ? eventOf(modal.di, modal.k) : null;
+    const cnt = ctx ? `<p class="mut">${md.about}.</p>${me ? shapeRow(me) : ''}` : `<div class="cnt"><span>Продукты на</span><button type="button" class="ghost sq" data-cnt="-1" aria-label="Меньше">−</button><b>${count}</b><button type="button" class="ghost sq" data-cnt="1" aria-label="Больше">+</button><span>${plural(count, 'приём', 'приёма', 'приёмов')}${two ? ' на двоих' : ''}</span></div>`;
     const list = rows.map((r) => { const p = prodOf(r.ing); return `<li><a href="${prodUrl(p)}" target="_blank" rel="noopener">${esc(ingName(r.ing))}</a><span>${r.me ? qtyTxt(r.ing, r.me) : '—'}</span><span>${r.total ? qtyTxt(r.ing, r.total) : '—'}</span></li>`; }).join('');
     const steps = d.steps.filter((s) => !Array.isArray(s) || s[0].split(' ').some((x) => md.sides.has(x))).map((s) => (Array.isArray(s) ? s[1] : s));
     let tail;
@@ -967,7 +1069,7 @@
     const ne = eventOf(di, k, who === 'her' ? 'her' : herDish(w.days[di], k) ? 'me' : null);
     const when = e.occ.map((o) => DAYS[o.di] + ' ' + SLOT_GEN[o.k]).join(' и ');
     if (ne && ne.occ.length >= e.occ.length) return ` — сразу на ${when}, партия на ${porTxt(batchInfo(ne)).replace(/ \(.*/, '')}`;
-    w.days = before; setOne({ di, k, who }); save();
+    w.days = before; splitGroup(w, di, k); setOne({ di, k, who }); save();
     return `. «${nd.n}» не хранится до ${DAYS_GEN[Math.max(...e.occ.map((o) => o.di))]}, поэтому заменил только этот приём, остальное от партии «${DISH[e.id].n}» — на 2 порции`;
   }
   function saveName() { const inp = $('#wname'); const v = inp ? inp.value.trim().slice(0, 40) : ''; renaming = false; if (v) { week().name = v; save(); } render(); }
@@ -979,8 +1081,8 @@
     if (ds.close != null) { closeModal(); return; }
     if (ds.tab) { setTab(ds.tab); return; }
     if (ds.week) { S.cur = +ds.week; renaming = false; save(); render(); return; }
-    if (ds.newweek != null) { S.weeks.push({ id: newId(), name: 'Неделя ' + (S.weeks.length + 1), days: newDays(), cheat: [0, 0, 0, 0, 0, 0, 0] }); S.cur = S.weeks.length - 1; save(); render(); toast('Собрал новую неделю из библиотеки блюд'); return; }
-    if (ds.shuffle != null) { const u = snapshot('Вернул как было'); week().days = newDays(week().cheat); save(); render(); toast('Неделя перемешана', u); return; }
+    if (ds.newweek != null) { S.weeks.push({ id: newId(), name: 'Неделя ' + (S.weeks.length + 1), days: newDays(), cheat: [0, 0, 0, 0, 0, 0, 0], g: null }); week().g = mainGroups(week()); S.cur = S.weeks.length - 1; save(); render(); toast('Собрал новую неделю из библиотеки блюд'); return; }
+    if (ds.shuffle != null) { const u = snapshot('Вернул как было'); week().days = newDays(week().cheat); week().g = null; week().g = mainGroups(week()); save(); render(); toast('Неделя перемешана', u); return; }
     if (ds.wrename != null) { renaming = true; render(); const i = $('#wname'); if (i) { i.focus(); i.select(); } return; }
     if (ds.wsave != null) { saveName(); return; }
     if (ds.wcancel != null) { renaming = false; render(); return; }
@@ -997,6 +1099,14 @@
       const pickd = pool[Math.floor(Math.random() * pool.length)];
       const u = snapshot('Вернул как было'), note = replaceDish(+di, k, pickd.id, who); render();
       toast(DAYS[+di] + ', ' + (who === 'her' ? 'её ' : '') + SLOT_GEN[k] + ': ' + pickd.n + note, u); return;
+    }
+    if (ds.shape) {
+      const [di, k, sh] = ds.shape.split(':'), w = week(), u = snapshot('Вернул как было');
+      if (!reshape(w, { di: +di, k }, sh)) { toast('Так эту партию сложить нельзя: блюдо столько не хранится или день занят'); return; }
+      save(); render();
+      const e = eventOf(+di, k);
+      if (modal && modal.di != null && e) { modal.di = e.occ[0].di; modal.k = e.occ[0].k; renderModal(); }
+      toast(sh === 'one' ? `«${DISH[w.days[+di][k][0]].n}» — на один приём, 2 порции` : `«${DISH[w.days[+di][k][0]].n}» — 4 порции: ${e ? e.occ.map((o) => DAYS[o.di] + ' ' + SLOT_GEN[o.k]).join(' и ') : ''}. Соседние приёмы перестроил`, u); return;
     }
     if (ds.dish) { const d = DISH[ds.dish]; openModal({ id: ds.dish, count: d && d.t === 'm' && d.keeps > 0 ? 2 : 1 }); return; }
     if (ds.cook) { const e = cookPlan(week())[+ds.cook]; if (e) openModal({ di: e.occ[0].di, k: e.occ[0].k, who: e.occ[0].who }); return; }
@@ -1063,7 +1173,10 @@
     }
     if (ds.cheat != null) {
       const w = week(), i = +ds.cheat, u = snapshot('Вернул как было');
-      w.cheat = (w.cheat || [0, 0, 0, 0, 0, 0, 0]).slice(); w.cheat[i] = t.checked ? 1 : 0; save(); render();
+      if (!Array.isArray(w.g)) w.g = mainGroups(w);
+      w.cheat = (w.cheat || [0, 0, 0, 0, 0, 0, 0]).slice(); w.cheat[i] = t.checked ? 1 : 0;
+      // партии, задевшие этот день, разбираем: план готовки сам соберёт оставшиеся приёмы
+      w.g = w.g.filter((g) => !grpSlots(g).some((o) => o.di === i)); save(); render();
       const lone = cookPlan(w).filter((e) => DISH[e.id].t === 'm' && DISH[e.id].keeps > 0 && e.occ.length < 2).length;
       toast(t.checked ? `${DAYS_F[i]} — чит-мил: ничего не готовим, из покупок убрал${lone ? '. Чтобы партии снова шли по 4 порции, нажми «Перемешать неделю»' : ''}` : `${DAYS_F[i]} снова по плану`, u); return;
     }
@@ -1097,7 +1210,7 @@
     window.__MENU_TEST__ = {
       get S() { return S; }, set S(v) { S = v; }, get checked() { return checked; }, set checked(v) { checked = v; },
       room, D, DISH, SLOTS, valid, validChecked, defaults, genWeek, rng, limits, dayTot, dayTotHer, macros, macrosHer, lines, rawLines, amt, both,
-      cookPlan, batchInfo, busyEv, capOf, replaceDish, eaters, portion, genHer, evenings, blockPlans, setSlot, uses, purchase, costOf, buy, shopping, qtyTxt, modalData, openModal, closeModal, render,
+      cookPlan, batchInfo, busyEv, capOf, replaceDish, reshape, shapeOk, mainGroups, groupsMap, eaters, portion, genHer, evenings, blockPlans, setSlot, uses, purchase, costOf, buy, shopping, qtyTxt, modalData, openModal, closeModal, render,
       setModal(m) { modal = m; }, push, pull, save, saveRoom, loadRoom, applyRemote
     };
   }
