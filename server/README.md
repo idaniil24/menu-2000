@@ -40,7 +40,16 @@
 scp -i ~/.ssh/menu_server root@СЕРВЕР:/var/lib/private/menu-sync-backup/rooms-*.db .
 ```
 
-Восстановление: `systemctl stop menu-sync`, скопировать нужный файл поверх `/var/lib/private/menu-sync/rooms.db`, `chown --reference` по старому файлу, `systemctl start menu-sync`.
+Восстановление (база в режиме WAL, поэтому сначала убери её служебные файлы, иначе SQLite применит к восстановленной копии старый журнал):
+
+```
+systemctl stop menu-sync
+cd /var/lib/private/menu-sync
+rm -f rooms.db-wal rooms.db-shm
+cp /var/lib/private/menu-sync-backup/rooms-ГГГГММДД.db rooms.db.new
+chown --reference=rooms.db rooms.db.new && mv rooms.db.new rooms.db
+systemctl start menu-sync
+```
 
 ## Обновления
 

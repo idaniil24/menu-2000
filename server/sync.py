@@ -35,6 +35,7 @@ MAX_ROOMS = int(os.environ.get("SYNC_MAX_ROOMS", "2000"))
 EMPTY_ROOM_TTL = 24 * 3600         # созданная, но ни разу не записанная комната
 IDLE_ROOM_TTL = 180 * 24 * 3600    # комната, которую полгода никто не трогал
 MAX_BUCKET = 10000                 # сколько адресов помним для лимитов
+MAX_THREADS = int(os.environ.get("SYNC_MAX_THREADS", "12"))  # потоков на запросы одновременно (TasksMax=64, 768 МБ RAM)
 
 ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"  # без похожих символов
 CODE_RE = re.compile(r"^[a-z2-9]{12}$")
@@ -270,8 +271,31 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Server(ThreadingHTTPServer):
+    """Не больше MAX_THREADS потоков на запросы: медленные подключения не исчерпают лимит потоков сервиса.
+    Лишние ждут свободного места в очереди ядра (request_queue_size), а не плодят потоки."""
     daemon_threads = True
     request_queue_size = 64
+
+    def __init__(self, *a, max_threads=None, **kw):
+        self._slots = threading.BoundedSemaphore(max_threads or MAX_THREADS)
+        super().__init__(*a, **kw)
+
+    def process_request(self, request, client_address):
+        # ждём свободный слот; если за 5 секунд не освободился — закрываем подключение, поток не создаём
+        if not self._slots.acquire(timeout=5):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
 
 
 def janitor():
