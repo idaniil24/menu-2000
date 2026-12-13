@@ -435,3 +435,50 @@ test('раздельные завтраки и вечер: её блюдо, её
   const e = T.cookPlan(wk).find((x) => x.id === 'b_cass');
   assert.equal(T.batchInfo(e).me, 0); assert.equal(T.batchInfo(e).her, 2);
 });
+
+test('выбор у партии: 2 порции, обед+ужин, два обеда, два ужина — план и покупки остаются целыми', () => {
+  const { w, T } = boot();
+  const wk = T.S.weeks[0];
+  const check = (tag) => {
+    const ev = T.cookPlan(wk), seen = new Map();
+    for (const e of ev) {
+      const d = T.DISH[e.id];
+      for (const o of e.occ) { const key = o.di + o.k + o.who; assert.ok(!seen.has(key), `${tag}: ${key} в двух партиях`); seen.set(key, e.id); assert.equal(wk.days[o.di][o.k][0], e.id, `${tag}: ${key} не то блюдо`); }
+      if (d.t === 'm') { assert.ok(e.occ.length <= 2, `${tag}: ${e.id} больше 2 приёмов`); assert.ok(Math.max(...e.occ.map((o) => o.di)) - e.cook <= Math.max(d.keeps, 0), `${tag}: ${e.id} хранится дольше`); }
+    }
+    wk.days.forEach((d, di) => { if (!T.DISH[d.l[0]].quick) for (const k of ['l', 'd']) assert.ok(seen.has(di + k + 'both'), `${tag}: ${di}${k} без партии`); });
+    const direct = {}; wk.days.forEach((d) => { for (const k of ALL(T)) for (const l of T.rawLines(d[k][0], d[k][1])) direct[l.ing] = (direct[l.ing] || 0) + T.both(l, true); });
+    const shop = T.shopping(wk); for (const i in direct) if (direct[i]) assert.ok(Math.abs(shop[i] - direct[i]) < 1e-6, `${tag}: ${i}`);
+  };
+  // понедельник: обеды пн+вт → обед и ужин в понедельник
+  wk.g = T.mainGroups(wk);
+  const first = T.cookPlan(wk).find((e) => e.occ[0].di === 0 && e.occ[0].k === 'l');
+  assert.ok(T.reshape(wk, { di: 0, k: 'l' }, 'ld'));
+  let e = T.cookPlan(wk).find((x) => x.occ.some((o) => o.di === 0 && o.k === 'l'));
+  assert.equal(e.id, first.id); same(e.occ.map((o) => o.di + o.k), ['0l', '0d']); assert.equal(T.batchInfo(e).n, 4);
+  check('ld');
+  assert.ok(T.reshape(wk, { di: 0, k: 'l' }, 'one'));
+  e = T.cookPlan(wk).find((x) => x.occ.some((o) => o.di === 0 && o.k === 'l'));
+  assert.equal(T.batchInfo(e).n, 2);
+  check('one');
+  // пицца не хранится — 4 порции ей нельзя
+  wk.days[2].d = ['m_pizza', 'none']; T.S.weeks[0].g = wk.g.filter((g) => !g.includes('2d')).concat(['2d']);
+  assert.equal(T.shapeOk(wk, { di: 2, k: 'd' }, 'm_pizza', 'dd'), false);
+  assert.equal(T.reshape(wk, { di: 2, k: 'd' }, 'dd'), false);
+  // 300 случайных перестроек
+  const R = T.rng(7);
+  for (let n = 0; n < 300; n++) {
+    const di = Math.floor(R() * 7), k = R() < 0.5 ? 'l' : 'd', sh = ['one', 'ld', 'll', 'dd'][Math.floor(R() * 4)];
+    const ev = T.cookPlan(wk).find((x) => x.occ.some((o) => o.di === di && o.k === k));
+    if (!ev || T.DISH[ev.id].t !== 'm') continue;
+    T.reshape(wk, ev.occ[0], sh);
+    check('#' + n);
+  }
+  // кнопки в «Готовке» и сохранение
+  w.location.hash = 'cook'; w.dispatchEvent(new w.HashChangeEvent('hashchange'));
+  assert.ok(w.document.querySelectorAll('[data-shape]').length >= 4);
+  const btn = [...w.document.querySelectorAll('[data-shape]')].find((b) => !b.disabled && b.getAttribute('aria-pressed') === 'false');
+  btn.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  assert.match(w.document.querySelector('#toast').textContent, /порци/);
+  same(T.valid(JSON.parse(JSON.stringify(T.S))).weeks[0].g, JSON.parse(JSON.stringify(T.S.weeks[0].g)));
+});
