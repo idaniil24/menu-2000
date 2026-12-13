@@ -911,7 +911,8 @@
     if (ctx) {
       const alts = D.DISHES.filter((x) => x.t === d.t && x.id !== id);
       const same = her ? `<button type="button" class="ghost sm" data-pick="${dayo[modal.k][0]}">Как у тебя: «${esc(DISH[dayo[modal.k][0]].n)}»</button>` : '';
-      tail = `<h3>Заменить ${her ? 'её ' : ''}${SLOT_GEN[modal.k]} ${DAYS_ACC[modal.di]} на</h3>${same}<div class="alts">${alts.map((x) => { const s2 = x.sides ? x.sides[0] : undefined; return `<button type="button" class="alt-d" data-pick="${x.id}">${svgOf(x.id, s2, 'art sm')}<span><b>${esc(x.n)}</b><small>${her ? fmt(macrosHer(x.id, s2, modal.k).k) : kc(x.id, s2, modal.k)} ккал</small></span></button>`; }).join('')}</div>`;
+      const be = batchOf(modal.di, modal.k, modal.who);
+      tail = `<h3>Заменить ${her ? 'её ' : ''}${SLOT_GEN[modal.k]} ${DAYS_ACC[modal.di]} на</h3>${be ? `<p class="mut small">Это партия на ${be.occ.map((o) => DAYS[o.di] + ' ' + SLOT_GEN[o.k]).join(' и ')}: заменю блюдо сразу во всех, чтобы готовить один раз на ${porTxt(batchInfo(be)).replace(/ \(.*/, '')}.</p>` : ''}${same}<div class="alts">${alts.map((x) => { const s2 = x.sides ? x.sides[0] : undefined; return `<button type="button" class="alt-d" data-pick="${x.id}">${svgOf(x.id, s2, 'art sm')}<span><b>${esc(x.n)}</b><small>${her ? fmt(macrosHer(x.id, s2, modal.k).k) : kc(x.id, s2, modal.k)} ккал</small></span></button>`; }).join('')}</div>`;
     } else {
       const slots = SLOTS.filter(([k]) => TYPE[k] === d.t);
       tail = `<h3>Поставить в план</h3><div class="place"><select id="pday" aria-label="День">${DAYS_F.map((n, i) => `<option value="${i}">${n}</option>`).join('')}</select><select id="pslot" aria-label="Приём пищи">${slots.map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select><button type="button" class="btn" data-place>Поставить в «${esc(week().name)}»</button></div>`;
@@ -942,11 +943,32 @@
   }
   function setTab(t) { tab = t; renaming = false; try { history.replaceState(null, '', '#' + t); } catch (e) { location.hash = t; } render(); window.scrollTo(0, 0); }
   // Замена приёма из партии на 2 приёма: второй приём теперь готовится отдельно
-  function batchNote(di, k, who) {
-    const day = week().days[di], h = who === 'her' && herDish(day, k), id = (h || day[k])[0]; if (DISH[id].quick) return '';
-    const e = eventOf(di, k, who === 'her' ? 'her' : herDish(day, k) ? 'me' : null); if (!e || e.occ.length < 2) return '';
-    const rest = e.occ.filter((o) => !(o.di === di && o.k === k)).map((o) => DAYS[o.di] + ' ' + SLOT_GEN[o.k]).join(', ');
-    return `. Это был один из ${e.occ.length} приёмов партии «${DISH[id].n}»: теперь её готовишь только на ${rest}`;
+  // Партия, в которую входит приём (если она на 2 приёма и больше)
+  function batchOf(di, k, who) {
+    const day = week().days[di], h = who === 'her' && herDish(day, k), id = (h || day[k])[0];
+    if (DISH[id].quick) return null;
+    const e = eventOf(di, k, who === 'her' ? 'her' : herDish(day, k) ? 'me' : null);
+    return e && e.occ.length > 1 ? e : null;
+  }
+  // Замена блюда. Если приём из партии, меняем блюдо во всех приёмах партии, чтобы готовка осталась на 4 порции на 2 дня.
+  // Не хранится новое блюдо так долго — меняем только этот приём. side — гарнир для этого приёма.
+  function replaceDish(di, k, id, who, side) {
+    const w = week(), e = batchOf(di, k, who), nd = DISH[id];
+    const setOne = (o) => {
+      const d0 = w.days[o.di], old = ((o.who === 'her' && herDish(d0, o.k)) || d0[o.k]);
+      setSlot(o.di, o.k, id, o.who === 'her' ? 'her' : who === 'her' ? 'her' : undefined);
+      const cur = o.who === 'her' || who === 'her' ? d0.her[o.k] : d0[o.k];
+      const keep = o.di === di && o.k === k && side ? side : old[1];
+      if (nd.sides && keep && nd.sides.includes(keep)) cur[1] = keep;
+    };
+    if (!e || nd.quick) { setOne({ di, k, who }); return ''; }
+    const before = clone(w.days);
+    e.occ.forEach(setOne);
+    const ne = eventOf(di, k, who === 'her' ? 'her' : herDish(w.days[di], k) ? 'me' : null);
+    const when = e.occ.map((o) => DAYS[o.di] + ' ' + SLOT_GEN[o.k]).join(' и ');
+    if (ne && ne.occ.length >= e.occ.length) return ` — сразу на ${when}, партия на ${porTxt(batchInfo(ne)).replace(/ \(.*/, '')}`;
+    w.days = before; setOne({ di, k, who }); save();
+    return `. «${nd.n}» не хранится до ${DAYS_GEN[Math.max(...e.occ.map((o) => o.di))]}, поэтому заменил только этот приём, остальное от партии «${DISH[e.id].n}» — на 2 порции`;
   }
   function saveName() { const inp = $('#wname'); const v = inp ? inp.value.trim().slice(0, 40) : ''; renaming = false; if (v) { week().name = v; save(); } render(); }
 
@@ -967,18 +989,21 @@
     if (ds.open) { const [di, k, who] = ds.open.split(':'); openModal({ di: +di, k, who }); return; }
     if (ds.swap) {
       const [di, k, who] = ds.swap.split(':'), day = week().days[+di], cur = ((who === 'her' && herDish(day, k)) || day[k])[0];
-      const pool = D.DISHES.filter((x) => x.t === TYPE[k] && x.id !== cur && !S.ban[x.id] && !(who === 'her' && x.id === day[k][0]));
+      let pool = D.DISHES.filter((x) => x.t === TYPE[k] && x.id !== cur && !S.ban[x.id] && !(who === 'her' && x.id === day[k][0]));
       if (!pool.length) { toast('Заменить не на что: остальные блюда этого раздела не ставлю при перемешивании'); return; }
-      const pickd = pool[Math.floor(Math.random() * pool.length)], note = batchNote(+di, k, who);
-      const u = snapshot('Вернул как было'); setSlot(+di, k, pickd.id, who); render();
+      // приём из партии — берём то, что тоже хранится и готовится партией
+      const e = batchOf(+di, k, who);
+      if (e) { const span = Math.max(...e.occ.map((o) => o.di)) - (e.occ[0].k === 'd' ? e.occ[0].di : e.occ[0].di - 1); const fit = pool.filter((x) => !x.quick && x.keeps >= span && capOf(x) >= e.occ.length); if (fit.length) pool = fit; }
+      const pickd = pool[Math.floor(Math.random() * pool.length)];
+      const u = snapshot('Вернул как было'), note = replaceDish(+di, k, pickd.id, who); render();
       toast(DAYS[+di] + ', ' + (who === 'her' ? 'её ' : '') + SLOT_GEN[k] + ': ' + pickd.n + note, u); return;
     }
     if (ds.dish) { const d = DISH[ds.dish]; openModal({ id: ds.dish, count: d && d.t === 'm' && d.keeps > 0 ? 2 : 1 }); return; }
     if (ds.cook) { const e = cookPlan(week())[+ds.cook]; if (e) openModal({ di: e.occ[0].di, k: e.occ[0].k, who: e.occ[0].who }); return; }
     if (ds.side && modal) { if (modal.di != null) { week().days[modal.di][modal.k][1] = ds.side; save(); render(); } else { modal.side = ds.side; renderModal(); } return; }
-    if (ds.pick && modal) { const her = modal.who === 'her', note = batchNote(modal.di, modal.k, modal.who); const u = snapshot('Вернул как было'); setSlot(modal.di, modal.k, ds.pick, modal.who); if (her && !herDish(week().days[modal.di], modal.k)) { modal = null; closeModal(); } render(); toast((her ? 'Ей — «' : 'Заменил на «') + DISH[ds.pick].n + '»' + note, u); return; }
+    if (ds.pick && modal) { const her = modal.who === 'her'; const u = snapshot('Вернул как было'), note = replaceDish(modal.di, modal.k, ds.pick, modal.who); if (her && !herDish(week().days[modal.di], modal.k)) { modal = null; closeModal(); } render(); toast((her ? 'Ей — «' : 'Заменил на «') + DISH[ds.pick].n + '»' + note, u); return; }
     if (ds.cnt && modal) { modal.count = Math.min(10, Math.max(1, (modal.count || 1) + +ds.cnt)); renderModal(); return; }
-    if (ds.place != null && modal) { const di = +$('#pday').value, k = $('#pslot').value; const note = batchNote(di, k); const u = snapshot('Вернул как было'); setSlot(di, k, modal.id); if (modal.side && DISH[modal.id].sides) week().days[di][k][1] = modal.side; save(); closeModal(); render(); toast('Поставил в ' + DAYS[di] + ', ' + SLOT_GEN[k] + note, u); return; }
+    if (ds.place != null && modal) { const di = +$('#pday').value, k = $('#pslot').value; const u = snapshot('Вернул как было'), note = replaceDish(di, k, modal.id, null, modal.side && DISH[modal.id].sides ? modal.side : undefined); save(); closeModal(); render(); toast('Поставил в ' + DAYS[di] + ', ' + SLOT_GEN[k] + note, u); return; }
     if (ds.ban) { const id = ds.ban; if (S.ban[id]) delete S.ban[id]; else { const why = banBlock(S.ban, id); if (why) { toast(why); return; } S.ban[id] = 1; } save(); render(); toast(S.ban[id] ? `«${DISH[id].n}» больше не ставлю при перемешивании` : `«${DISH[id].n}» снова в перемешивании`); return; }
     if (ds.busyday != null) { const i = +ds.busyday; S.busy[i] = S.busy[i] ? 0 : 1; save(); render(); return; }
     if (ds.filter) { filter = ds.filter; render(); return; }
@@ -1072,7 +1097,7 @@
     window.__MENU_TEST__ = {
       get S() { return S; }, set S(v) { S = v; }, get checked() { return checked; }, set checked(v) { checked = v; },
       room, D, DISH, SLOTS, valid, validChecked, defaults, genWeek, rng, limits, dayTot, dayTotHer, macros, macrosHer, lines, rawLines, amt, both,
-      cookPlan, batchInfo, busyEv, capOf, eaters, portion, genHer, evenings, blockPlans, setSlot, uses, purchase, costOf, buy, shopping, qtyTxt, modalData, openModal, closeModal, render,
+      cookPlan, batchInfo, busyEv, capOf, replaceDish, eaters, portion, genHer, evenings, blockPlans, setSlot, uses, purchase, costOf, buy, shopping, qtyTxt, modalData, openModal, closeModal, render,
       setModal(m) { modal = m; }, push, pull, save, saveRoom, loadRoom, applyRemote
     };
   }

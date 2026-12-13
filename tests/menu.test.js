@@ -259,13 +259,32 @@ test('баны: в каждом разделе остаётся минимум, 
   }
 });
 
-test('замена из партии на 2 приёма — об этом говорится', () => {
+test('замена блюда из партии: меняется вся партия, готовка остаётся на 4 порции', () => {
   const { w, T } = boot();
+  const click = (el) => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   const wk = T.S.weeks[0];
-  const e = T.cookPlan(wk).find((x) => x.occ.length === 2 && T.DISH[x.id].t === 'm');
-  const o = e.occ[0];
-  w.document.querySelector(`[data-swap="${o.di}:${o.k}"]`).dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
-  assert.match(w.document.querySelector('#toast').textContent, /один из 2 приёмов партии/);
+  const batches = () => T.cookPlan(wk).filter((x) => T.DISH[x.id].t === 'm');
+  // случайная замена стрелками — 30 раз подряд, партии не дробятся
+  for (let n = 0; n < 30; n++) {
+    const e = batches()[n % batches().length], o = e.occ[0];
+    click(w.document.querySelector(`[data-swap="${o.di}:${o.k}"]`));
+    for (const x of batches()) assert.equal(T.batchInfo(x).n, 4, `после замены ${n}: ${x.id} на ${T.batchInfo(x).n} порции`);
+  }
+  assert.match(w.document.querySelector('#toast').textContent, /сразу на .* и .*, партия на 4 порции/);
+  // замена из окна блюда
+  const e = batches()[2], o = e.occ[0], other = e.occ[1];
+  const id = T.D.DISHES.find((d) => d.tag === 'batch' && d.id !== e.id && !batches().some((x) => x.id === d.id)).id;
+  T.openModal({ di: o.di, k: o.k });
+  assert.match(w.document.querySelector('#modal').textContent, /заменю блюдо сразу во всех/);
+  click(w.document.querySelector(`[data-pick="${id}"]`));
+  assert.equal(wk.days[o.di][o.k][0], id); assert.equal(wk.days[other.di][other.k][0], id);
+  T.closeModal();
+  // блюдо, которое не хранится (пицца), — только этот приём, и об этом говорится
+  const e2 = batches()[0], o2 = e2.occ[0];
+  T.openModal({ di: o2.di, k: o2.k });
+  click(w.document.querySelector('[data-pick="m_pizza"]'));
+  assert.equal(wk.days[o2.di][o2.k][0], 'm_pizza'); assert.equal(wk.days[e2.occ[1].di][e2.occ[1].k][0], e2.id);
+  assert.match(w.document.querySelector('#toast').textContent, /не хранится .* заменил только этот приём/);
 });
 
 test('все вкладки и окна открываются, занятый вечер подсвечивается', () => {
