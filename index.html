@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#d23b1b">
+<meta name="referrer" content="no-referrer">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -130,6 +131,10 @@ button { cursor: pointer; }
 .shape { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 4px; }
 .shape .chip { min-height: 32px; padding: 0 10px; font-size: 12px; }
 .shape .chip[disabled] { opacity: .4; cursor: default; }
+.shape .mut { align-self: center; }
+.ctag.carry { color: var(--mut); }
+.badge { font-style: normal; font-weight: 600; color: var(--accent); }
+.invite.stale { background: #fde7c7; }
 .ev > span { display: grid; gap: 2px; min-width: 0; }
 .ev small { color: var(--accent); font-weight: 600; font-size: 12px; }
 .ev b { font-size: 16px; }

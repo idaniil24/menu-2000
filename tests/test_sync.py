@@ -155,3 +155,40 @@ class SyncTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ThreadCapTest(unittest.TestCase):
+    def test_slow_clients_do_not_spawn_threads(self):
+        srv = sync.Server(("127.0.0.1", 0), sync.Handler, max_threads=3)
+        port = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            before = threading.active_count()
+            slow = []
+            for _ in range(8):  # подключаются и молчат
+                s = socket.create_connection(("127.0.0.1", port), timeout=5)
+                slow.append(s)
+            time.sleep(0.5)
+            self.assertLessEqual(threading.active_count() - before, 3 + 1)
+            for s in slow:
+                s.close()
+            time.sleep(0.3)
+            # после того как медленные ушли, сервер отвечает
+            deadline = time.time() + 15
+            while True:
+                try:
+                    c = http.client.HTTPConnection("127.0.0.1", port, timeout=12)
+                    try:
+                        c.request("GET", "/api/health")
+                        self.assertEqual(c.getresponse().status, 200)
+                    finally:
+                        c.close()
+                    break
+                except (OSError, http.client.HTTPException):
+                    if time.time() > deadline:
+                        raise
+                    time.sleep(0.5)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+

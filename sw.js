@@ -1,5 +1,5 @@
 /* Офлайн-копия сайта: сначала сеть, без сети — последняя сохранённая версия. Запросы к серверу синхронизации (/api/) и чужие адреса не кешируем. */
-const CACHE = 'menu-v2';
+const CACHE = 'menu-v3';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
