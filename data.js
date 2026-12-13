@@ -66,7 +66,7 @@ window.MENU_DATA = (function () {
       { t: 'Кефир Простоквашино 1% 930 мл', w: 930, price: 99.99, slug: 'kefir-prostokvashino-1-bzmzh-930-ml-4aa2946' }] },
     milk: { n: 'Молоко 2,5%', u: 'ml', life: 6, k: 53, p: 2.9, f: 2.5, c: 4.7, fb: 0, cat: 'dairy', q: 'молоко 2,5%', pr: [
       { t: 'Молоко Северное Молоко 2,5% 930 мл', w: 930, price: 84.99, slug: 'moloko-2-5-pasterizovannoe-930-ml-severnoe-moloko-vologodskoe-bzmzh-424f895' }] },
-    eggs: { n: 'Яйца С1', u: 'pcs', k: 78, p: 6.3, f: 5.5, c: 0.4, fb: 0, cat: 'dairy', q: 'яйца С1', pr: [
+    eggs: { n: 'Яйца С1', u: 'pcs', gw: 55, k: 78, p: 6.3, f: 5.5, c: 0.4, fb: 0, cat: 'dairy', q: 'яйца С1', pr: [
       { t: 'Яйцо Синявинское С1, 10 шт', w: 10, price: 121.99, slug: 'yaytso-kurinoe-sinyavinskoe-k-zavtraku-s-yarkim-zheltkom-s1-beloe-10-sht-9806292' },
       { t: 'Яйцо Маркет Перекрёсток С1, 10 шт', w: 10, price: 114.99, slug: 'yaytso-kurinoe-market-perekrestok-stolovoe-s1-10-sht-3323fea' }] },
     parmesan: { n: 'Пармезан', u: 'g', k: 360, p: 25, f: 28, c: 0, fb: 0, cat: 'dairy', q: 'пармезан', pr: [
@@ -419,5 +419,36 @@ window.MENU_DATA = (function () {
       ['b_omelet', ['m_fish', 'potato', 0], 's_yog', ['m_fish', 'mash', 0], 'e_yog']]) }
   ];
 
-  return { CATS, ING, SIDES, DISHES, WEEKS };
+  // Готовый вес на тарелке: [что, { продукт: выход }, + граммы воды/бульона на порцию].
+  // Выход — сколько граммов готового даёт грамм сырого: макароны ×2,8, гречка ×2,7 (впитывают воду),
+  // мясо и рыба в духовке ×0,7–0,8 (теряют сок), овощи из заморозки ×0,7–0,75. Яйцо — 55 г.
+  // Калории всё равно считаются от сырого веса, это только подсказка, сколько класть.
+  const PLATE = {
+    sides: {
+      buck: [['гречка', { buck: 2.7 }]],
+      pasta: [['макароны', { pasta: 2.8 }]],
+      potato: [['картошка', { potato: 0.8, oil: 1 }]],
+      mash: [['пюре', { potato: 0.95, milk: 1, butter: 1 }]],
+      bread: [['хлеб', { bread: 1 }]]
+    },
+    m_chicken: [['курица', { chicken: 0.75, oil: 1, garlic: 1 }], ['овощи', { vegmix: 0.75 }]],
+    m_honey: [['курица', { chicken: 0.75, honey: 1, mustard: 1, soy: 1, oil: 1 }], ['овощи', { vegmix: 0.75 }]],
+    m_bolo: [['соус болоньезе', { beef: 0.7, onion: 0.6, carrot: 0.8, garlic: 1, tomatoes: 0.6, tpaste: 1 }]],
+    m_cutlets: [['котлеты', { turkeyMince: 0.8, eggs: 0.8, onion: 0.8, oats: 1 }], ['овощи', { vegmix: 0.75 }]],
+    m_fish: [['рыба', { fish: 0.8, oil: 1 }]],
+    m_vici: [['рыба в панировке', { vici: 0.9 }]],
+    m_shawarma: [['шаурма целиком', { lavash: 1, chicken: 0.7, cabbage: 1, cucumber: 1, cherry: 1, greek: 1, garlic: 1, oil: 1 }]],
+    m_burger: [['бургер целиком', { bun: 1, beef: 0.75, cheese: 1, cucumber: 1, cherry: 1, cabbage: 1, greek: 1, mustard: 1 }]],
+    m_pizza: [['пицца', { lavash: 1, tpaste: 1, chicken: 0.7, mozz: 0.9, cherry: 0.8, oil: 1 }]],
+    m_kupech: [['гречка с индейкой', { turkey: 0.75, buck: 2.7, onion: 0.6, carrot: 0.8, tpaste: 1, oil: 1 }]],
+    m_soup: [['суп', { chicken: 0.75, potato: 1, carrot: 1, onion: 1, noodles: 3 }, 300]],
+    m_turkey: [['индейка с овощами', { turkey: 0.75, vegmix: 0.7, soy: 1, oil: 1, garlic: 1 }]],
+    m_chcut: [['котлеты', { chickenMince: 0.8, eggs: 0.8, onion: 0.8, oats: 1 }]],
+    m_meatballs: [['тефтели', { turkeyMince: 0.8, onion: 0.8, oats: 1 }], ['томатный соус', { tomatoes: 0.8, tpaste: 1, garlic: 1 }]],
+    m_legs: [['голени с костью', { drum: 0.75, oil: 1 }], ['морковь', { carrot: 0.8 }]],
+    m_potbake: [['запеканка', { potato: 0.95, butter: 1, beef: 0.7, onion: 0.5, milk: 1, mozz: 0.9 }]],
+    m_chili: [['чили', { beef: 0.7, beans: 1, tomatoes: 0.7, onion: 0.6, tpaste: 1, garlic: 1 }]]
+  };
+
+  return { CATS, ING, SIDES, DISHES, WEEKS, PLATE };
 })();
