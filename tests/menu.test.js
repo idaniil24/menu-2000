@@ -147,7 +147,7 @@ test('окно блюда: «На всю партию» = сумма парти�
         for (const r of md.rows) assert.ok(Math.abs(r.total - (need[r.ing] || 0)) < 1e-6, `${wi}/${di}/${k} ${r.ing}`);
         for (const i in need) if (need[i] > 0) assert.ok(md.rows.some((r) => r.ing === i), `${wi}/${di}/${k}: нет строки ${i}`);
         T.openModal({ di, k });
-        const head = w.document.querySelector('.ing .ih span:last-child').textContent;
+        const head = w.document.querySelector('.ing:not(.plt) .ih span:last-child').textContent;
         assert.equal(head, md.count === 1 ? 'На этот приём' : 'На всю партию');
         T.closeModal();
       }
@@ -797,4 +797,20 @@ test('синхронизация: план от новой версии сайт
   assert.equal(puts.length, 0, 'ничего не отправлено');
   assert.match(w.document.querySelector('#view').textContent, /Вышла новая версия сайта, обнови страницу/);
   w.close();
+});
+
+test('готовый вес на тарелке: котлеты, макароны, её доля, сырой вес и калории не меняются', () => {
+  const { w, T } = boot();
+  const g = (id, side, who) => Object.fromEntries(T.platePer(id, side, undefined, who, true).map((x) => [x.n, Math.round(x.g)]));
+  const me = g('m_cutlets', 'pasta', 'me'), her = g('m_cutlets', 'pasta', 'her');
+  assert.ok(me['котлеты'] >= 115 && me['котлеты'] <= 135, `котлеты ${me['котлеты']} г`);
+  assert.equal(me['макароны'], 140);
+  assert.ok(Math.abs(her['котлеты'] - me['котлеты'] * T.S.her) <= 1, 'её котлеты — её доля');
+  for (const d of T.D.DISHES.filter((x) => x.t === 'm')) for (const s of d.sides || []) {
+    const p = T.platePer(d.id, s, undefined, 'me', true);
+    assert.ok(p.length && p.every((x) => x.g > 0), `${d.id}/${s}: нет готового веса`);
+    if (s !== 'none') assert.ok(p.some((x) => x.n === T.D.PLATE.sides[s][0][0]), `${d.id}/${s}: нет гарнира`);
+  }
+  T.render();
+  assert.match(w.document.querySelector('#view').textContent, /~\d+ г \(ей ~\d+\)/);
 });

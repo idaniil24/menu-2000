@@ -167,6 +167,39 @@
     return l.q * (p.pq || 1) * (who === 'her' ? S.her : 1);
   }
   const both = (l, two) => amt(l, 'me', two) + amt(l, 'her', two);
+  // Готовый вес на тарелке: [{ n, g }] по D.PLATE. qf(l) — сколько сырого продукта строки (г, мл или шт.) идёт в счёт.
+  // Калории не трогает: это подсказка, сколько класть готового.
+  function plateOf(id, side, v, qf) {
+    const P = D.PLATE || {}, out = [];
+    const add = (comps, ls, scale) => {
+      for (const [n, y, extra] of comps || []) {
+        let g = 0, any = false;
+        for (const l of ls) {
+          const I = D.ING[l.ing], f = y[I.base || l.ing];
+          if (f == null) continue;
+          const a = qf(l);
+          if (!a) continue;
+          any = true; g += a * (I.u === 'pcs' ? (I.gw || 0) : 1) * f;
+        }
+        if (!any) continue;
+        if (extra) g += extra * scale(ls);
+        const x = out.find((o) => o.n === n);
+        if (x) x.g += g; else out.push({ n, g });
+      }
+    };
+    const raw = rawLines(id, side, v);
+    // добавка (вода в супе) — в той же доле, что и порция: по первому продукту компонента
+    const scale = (ls) => { const l = ls[0], r = l && l.q ? qf(l) / l.q : 1; return D.ING[l.ing].u === 'pcs' ? 1 : r; };
+    add(P[id], raw.filter((l) => !l.side), scale);
+    if (side && side !== 'none') add(P.sides && P.sides[side], raw.filter((l) => l.side), scale);
+    return out;
+  }
+  const platePer = (id, side, v, who, two) => plateOf(id, side, v, (l) => amt(l, who, two));
+  const gTxt = (g) => '~' + fmt(Math.max(5, Math.round(g / 5) * 5)) + ' г';
+  // «котлеты ~125 г (ей ~105) · гречка ~135 г (ей ~115)»
+  function plateTxt(me, her) {
+    return me.map((x) => { const h = her && her.find((y) => y.n === x.n); return `${x.n} ${gTxt(x.g)}${h ? ` (ей ${gTxt(h.g).replace(' г', '')})` : ''}`; }).join(' · ');
+  }
   // Чит-мил: в этот день дома ничего не готовим и не покупаем
   const cheatOf = (w, di) => !!(w && w.cheat && di >= 0 && w.cheat[di]);
   // Её своё блюдо в приёме (если включены раздельные приёмы и блюдо отличается от его)
@@ -1128,9 +1161,11 @@
         const pk = pickOf(id, vv);
         const sideTxt = d.sides && side && side !== 'none' ? (side === 'pasta' ? prodOf(ingV('pasta', vv)).sn || D.SIDES[side].n : D.SIDES[side].n).toLowerCase() + ' · ' : (id === 'm_bolo' ? prodOf(ingV('pasta', vv)).sn.toLowerCase() + ' · ' : '');
         const sub = (pk && pk.sn ? pk.sn.toLowerCase() + ' · ' : '') + sideTxt + fmt(macros(id, side, k, 'me', vv).k) + ' ккал' + (TYPE[k] === 'm' ? cookTag(di, k) : '');
+        const plt = TYPE[k] === 'm' ? platePer(id, side, vv, 'me', !!S.two[k]) : [];
+        const pltTxt = plt.length ? `<small class="plate">${esc(plateTxt(plt, S.two[k] ? platePer(id, side, vv, 'her', true) : null))}</small>` : '';
         const h = herShown(k) ? herPick(day, k) : null, hd = h && DISH[h[0]];
         const herLi = h ? `<li class="slot her"><button type="button" class="sl" data-open="${di}:${k}:her"><span class="lab">Ей</span>${svgOf(h[0], h[1], 'art sm')}<span class="nm"><b>${esc(hd.n)}</b><small>${fmt(macrosHer(h[0], h[1], k).k)} ккал</small></span></button><button type="button" class="sw" data-swap="${di}:${k}:her" aria-label="Заменить её ${SLOT_GEN[k]}, ${DAYS_F[di]}" title="Заменить на другое">${ICON.swap}</button></li>` : '';
-        return `<li class="slot${h ? ' his' : ''}"><button type="button" class="sl" data-open="${di}:${k}"><span class="lab">${n}${h ? '<i>тебе</i>' : ''}</span>${svgOf(id, side, 'art sm', vv)}<span class="nm"><b>${esc(d.n)}</b><small>${sub}</small></span></button><button type="button" class="sw" data-swap="${di}:${k}" aria-label="Заменить: ${esc(n)}, ${DAYS_F[di]}" title="Заменить на другое">${ICON.swap}</button></li>${herLi}`;
+        return `<li class="slot${h ? ' his' : ''}"><button type="button" class="sl" data-open="${di}:${k}"><span class="lab">${n}${h ? '<i>тебе</i>' : ''}</span>${svgOf(id, side, 'art sm', vv)}<span class="nm"><b>${esc(d.n)}</b><small>${sub}</small>${pltTxt}</span></button><button type="button" class="sw" data-swap="${di}:${k}" aria-label="Заменить: ${esc(n)}, ${DAYS_F[di]}" title="Заменить на другое">${ICON.swap}</button></li>${herLi}`;
       }).join('')}</ul></article>`;
     }).join('');
     const hintBusy = bev.length ? `<p class="warn">В вечера, когда ты не готовишь, стоит готовка: ${bev.map((e) => `${dayShort(e.cook)} — «${esc(DISH[e.id].n)}»`).join(', ')}. Нажми «Перемешать неделю»: соберу её так, чтобы в эти вечера были только остатки вчерашней партии или филе Vici.</p>` : '';
@@ -1319,6 +1354,19 @@
     const me = ctx && d.t === 'm' ? eventOf(modal.di, modal.k) : null;
     const cnt = ctx ? `<p class="mut">${md.about}.</p>${me ? shapeRow(me) : ''}` : `<div class="cnt"><span>Продукты на</span><button type="button" class="ghost sq" data-cnt="-1" aria-label="Меньше">−</button><b>${count}</b><button type="button" class="ghost sq" data-cnt="1" aria-label="Больше">+</button><span>${plural(count, 'приём', 'приёма', 'приёмов')}${two ? ' на двоих' : ''}</span></div>`;
     const list = rows.map((r) => { const p = prodOf(r.ing); return `<li><a href="${prodUrl(p)}" target="_blank" rel="noopener">${esc(ingName(r.ing))}</a><span>${r.me ? qtyTxt(r.ing, r.me) : '—'}</span><span>${r.total ? qtyTxt(r.ing, r.total) : '—'}</span></li>`; }).join('');
+    let plateBlock = '';
+    if (d.t === 'm') {
+      const pm = platePer(id, side, v, her ? 'her' : 'me', her || !!S.two[md.k]), ph = two ? platePer(id, side, v, 'her', true) : null;
+      if (pm.length) {
+        let tot = '';
+        if (md.e && md.e.occ.length > 1) {
+          const t = [];
+          md.e.occ.forEach((o) => { for (const x of plateOf(md.e.id, o.side, o.v, (l) => portion(l, o.who))) { const y = t.find((z) => z.n === x.n); if (y) y.g += x.g; else t.push({ ...x }); } });
+          tot = `<p class="mut small">Вся партия (${porTxt(batchInfo(md.e)).replace(/ \(.*/, '')}) после готовки: ${esc(t.map((x) => x.n + ' ' + gTxt(x.g)).join(', '))}. Раскладывай по контейнерам на весах.</p>`;
+        }
+        plateBlock = `<h3>На тарелке</h3><p class="mut small">Готовый вес, примерно: макароны и гречка набирают воду, мясо и рыба теряют сок. Продукты ниже — в сыром виде, калории считаются от них.</p><ul class="ing plt"><li class="ih"><span>Готовое</span><span>${her ? 'Её порция' : 'Тебе'}</span><span>${ph ? 'Ей' : ''}</span></li>${pm.map((x) => { const h = ph && ph.find((y) => y.n === x.n); return `<li><span>${esc(x.n[0].toUpperCase() + x.n.slice(1))}</span><span>${gTxt(x.g)}</span><span>${h ? gTxt(h.g) : ''}</span></li>`; }).join('')}</ul>${tot}`;
+      }
+    }
     const steps = d.steps.filter((s) => !Array.isArray(s) || s[0].split(' ').some((x) => md.sides.has(x))).map((s) => (Array.isArray(s) ? s[1] : s));
     let tail;
     if (ctx) {
@@ -1331,7 +1379,7 @@
       tail = `<h3>Поставить в план</h3><div class="place"><select id="pday" aria-label="День">${DAYS_F.map((n, i) => `<option value="${i}">${n}</option>`).join('')}</select><select id="pslot" aria-label="Приём пищи">${slots.map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select><button type="button" class="btn" data-place>Поставить в «${esc(week().name)}»</button></div>`;
     }
     const ban = `<button type="button" class="ghost sm banbtn" data-ban="${id}" aria-pressed="${!!S.ban[id]}">${S.ban[id] ? 'Снова ставить при перемешивании' : 'Не ставить при перемешивании'}</button>`;
-    el.innerHTML = `<div class="scrim" data-close></div><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="mt"><button type="button" class="x" data-close aria-label="Закрыть">×</button><div class="mhead">${svgOf(id, side, 'art xl', v)}<div><p class="kick">${ctx ? SLOT_N[modal.k] + ' · ' + DAYS_F[modal.di] + (her ? ' · ей' : herDish(dayo, modal.k) ? ' · тебе' : '') : TYPE_N[d.t]}</p><h2 id="mt">${esc(d.n)}</h2><p>${esc(d.short)}</p><p class="meta"><span>${d.time} мин, руками ${d.act}</span><span>${d.keeps ? 'хранится ' + d.keeps + ' дн.' : d.quick ? 'собирается перед едой' : 'есть сразу'}</span></p></div></div>${sideBlock}<div class="macro"><div><b>${fmt(m.k)}</b><span>ккал</span></div><div><b>${fmt(m.p)}</b><span>белки, г</span></div><div><b>${fmt(m.f)}</b><span>жиры, г</span></div><div><b>${fmt(m.c)}</b><span>углеводы, г</span></div><p>${her ? 'Её порция' : 'Твоя порция'}${side && side !== 'none' ? ' с гарниром' : ''}${mh ? `. Её порция: ${fmt(mh.k)} ккал, ${fmt(mh.p)} г белка` : ''}</p></div><h3>Что это за блюдо</h3><p>${esc(d.desc)}</p><h3>Продукты</h3>${cnt}<ul class="ing"><li class="ih"><span>Продукт</span><span>${her ? 'Её порция' : 'Твоя порция'}</span><span>${count === 1 ? 'На этот приём' : 'На всю партию'}</span></li>${list}</ul><h3>Как готовить</h3><ol class="steps">${steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>${d.tip ? `<p class="tip">${esc(d.tip)}</p>` : ''}${ban}${tail}</div>`;
+    el.innerHTML = `<div class="scrim" data-close></div><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="mt"><button type="button" class="x" data-close aria-label="Закрыть">×</button><div class="mhead">${svgOf(id, side, 'art xl', v)}<div><p class="kick">${ctx ? SLOT_N[modal.k] + ' · ' + DAYS_F[modal.di] + (her ? ' · ей' : herDish(dayo, modal.k) ? ' · тебе' : '') : TYPE_N[d.t]}</p><h2 id="mt">${esc(d.n)}</h2><p>${esc(d.short)}</p><p class="meta"><span>${d.time} мин, руками ${d.act}</span><span>${d.keeps ? 'хранится ' + d.keeps + ' дн.' : d.quick ? 'собирается перед едой' : 'есть сразу'}</span></p></div></div>${sideBlock}<div class="macro"><div><b>${fmt(m.k)}</b><span>ккал</span></div><div><b>${fmt(m.p)}</b><span>белки, г</span></div><div><b>${fmt(m.f)}</b><span>жиры, г</span></div><div><b>${fmt(m.c)}</b><span>углеводы, г</span></div><p>${her ? 'Её порция' : 'Твоя порция'}${side && side !== 'none' ? ' с гарниром' : ''}${mh ? `. Её порция: ${fmt(mh.k)} ккал, ${fmt(mh.p)} г белка` : ''}</p></div><h3>Что это за блюдо</h3><p>${esc(d.desc)}</p>${plateBlock}<h3>Продукты</h3>${cnt}<ul class="ing"><li class="ih"><span>Продукт (сырой вес)</span><span>${her ? 'Её порция' : 'Твоя порция'}</span><span>${count === 1 ? 'На этот приём' : 'На всю партию'}</span></li>${list}</ul><h3>Как готовить</h3><ol class="steps">${steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>${d.tip ? `<p class="tip">${esc(d.tip)}</p>` : ''}${ban}${tail}</div>`;
     el.hidden = false;
   }
 
@@ -1634,7 +1682,7 @@
     window.__MENU_TEST__ = {
       get S() { return S; }, set S(v) { S = v; }, get checked() { return checked; }, set checked(v) { checked = v; },
       room, D, DISH, SLOTS, valid, validChecked, defaults, genWeek, rng, limits, dayTot, dayTotHer, macros, macrosHer, lines, rawLines, amt, both,
-      cookPlan, mainEvents, carryIn, batchInfo, busyEv, capOf, cookAt, replaceDish, replaceMain, swapMain, swapSmall, reshape, relayout, relayoutKeep, shapeOk, mainGroups, legacyGroups, eaters, portion, genHer, evenings, blockPlans, setSlot, setBusy, uses, purchase, costOf, buy, shopping, qtyTxt, modalData, openModal, closeModal, render, parseGrp, varIngOf, ensureG, get stale() { return stale; }, MY_VERSION,
+      plateOf, platePer, plateTxt, cookPlan, mainEvents, carryIn, batchInfo, busyEv, capOf, cookAt, replaceDish, replaceMain, swapMain, swapSmall, reshape, relayout, relayoutKeep, shapeOk, mainGroups, legacyGroups, eaters, portion, genHer, evenings, blockPlans, setSlot, setBusy, uses, purchase, costOf, buy, shopping, qtyTxt, modalData, openModal, closeModal, render, parseGrp, varIngOf, ensureG, get stale() { return stale; }, MY_VERSION,
       setModal(m) { modal = m; }, push, pull, save, saveRoom, loadRoom, applyRemote
     };
   }
