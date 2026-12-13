@@ -281,6 +281,16 @@ fieldset.set.room { display: grid; gap: 8px; }
 .fresh { margin: 4px 0 0; font-size: 13px; color: var(--warn); }
 .fresh.lo { color: var(--mut); }
 /* занятые вечера, предупреждения, её порция, переименование недели */
+.cheat { grid-column: 1 / -1; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--mut); cursor: pointer; justify-self: start; margin-top: 4px; }
+.cheat input { width: 18px; height: 18px; accent-color: var(--accent); margin: 0; }
+.cheatday header { padding-bottom: 6px; }
+.cheatday .cheat { color: var(--ink); font-weight: 600; }
+.cheatnote { margin: 0; padding: 4px 14px 14px; color: var(--mut); font-size: 14px; }
+.herkc { display: block; text-align: right; font-size: 12px; }
+.slot.his { border-bottom: 0; }
+.slot.her { border-top: 1px dashed var(--line); }
+.slot.her .lab { color: var(--mut); }
+.sl .lab i { font-style: normal; font-weight: 500; color: var(--mut); margin-left: 4px; }
 .busy { display: inline-block; vertical-align: middle; margin-left: 6px; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); color: var(--mut); font: 600 12px/1.4 'Golos Text', system-ui, sans-serif; letter-spacing: 0; }
 .warnline { display: block; margin-top: 6px; color: var(--warn); font-size: 13px; font-weight: 600; }
 .warn { margin: 0 0 14px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--warn); color: var(--ink); background: var(--surface); font-size: 14px; }
