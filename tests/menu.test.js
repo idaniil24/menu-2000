@@ -177,15 +177,21 @@ test('свежесть и магазин: поздний скоропорт — 
   assert.ok(P.cucumber.now > 0 && P.cucumber.later.length > 0, 'огурцы: часть в воскресенье, часть позже');
 });
 
-test('разморозка: рыба к обеду, приготовленному утром, — с вечера', () => {
+test('разморозка: рыба к обеду — утром в день готовки, к обеду, приготовленному утром, — с вечера', () => {
   const { w, T } = boot();
   const wk = T.S.weeks[0];
   wk.days[3].l = ['m_fish', 'buck'];
   T.S.prod.fish = 0; // минтай замороженный
   w.location.hash = 'cook'; w.dispatchEvent(new w.HashChangeEvent('hashchange'));
-  const items = [...w.document.querySelectorAll('.cook > li')].map((li) => li.textContent);
-  const wed = items.find((t) => t.startsWith('Среда'));
-  assert.match(wed, /Вечером переложи из морозилки в холодильник: минтай.*К утру оттает, завтра «Рыба в духовке»/);
+  let items = [...w.document.querySelectorAll('.cook > li')].map((li) => li.textContent);
+  // рыба хранится сутки: обед четверга готовится в среду вечером
+  assert.match(items.find((t) => t.startsWith('Среда')), /Утром переложи из морозилки в холодильник: минтай.*К вечеру оттает/);
+  // блюдо, которое не хранится, к обеду готовится утром — рыбу достают с вечера
+  T.DISH.m_fish.keeps = 0;
+  w.dispatchEvent(new w.HashChangeEvent('hashchange'));
+  items = [...w.document.querySelectorAll('.cook > li')].map((li) => li.textContent);
+  assert.match(items.find((t) => t.startsWith('Среда')), /Вечером переложи из морозилки в холодильник: минтай.*К утру оттает, завтра «Рыба в духовке»/);
+  T.DISH.m_fish.keeps = 1;
 });
 
 test('тексты: без корицы, без риса, без «на двоих», когда ест один', () => {
@@ -329,4 +335,84 @@ test('пюре как гарнир и вечера зала прямо в «Пл
   w.document.querySelector('#view [data-busyday="2"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   assert.equal(T.S.busy[2], 1);
   assert.ok(w.document.querySelector('#view [data-busyday="2"]').classList.contains('on'));
+});
+
+test('готовка: партии по 4 порции на 2 дня, две партии в один вечер', () => {
+  const { T } = boot();
+  T.S.weeks.forEach((wk, i) => {
+    const ev = T.cookPlan(wk);
+    for (const e of ev) if (T.DISH[e.id].t === 'm') assert.equal(T.batchInfo(e).n, 4, `неделя ${i + 1}: ${e.id} не на 4 порции`);
+    assert.ok(T.evenings(ev) <= 4, `неделя ${i + 1}: ${T.evenings(ev)} вечеров у плиты`);
+  });
+  // генератор: в среднем не больше 4,3 вечера у плиты, почти без партий на 2 порции
+  let eves = 0, single = 0, n = 0;
+  for (const busy of [[0, 0, 0, 0, 0, 0, 0], [0, 1, 0, 1, 0, 0, 0]]) {
+    T.S.busy = busy;
+    for (let s = 1; s <= 60; s++, n++) {
+      const ev = T.cookPlan({ days: T.genWeek(T.rng(s)) });
+      eves += T.evenings(ev); single += ev.filter((e) => T.DISH[e.id].t === 'm' && !T.DISH[e.id].lazy && e.occ.length < 2).length;
+    }
+  }
+  assert.ok(eves / n <= 4.3, `в среднем ${(eves / n).toFixed(2)} вечера у плиты`);
+  assert.ok(single / n <= 0.2, `в среднем ${(single / n).toFixed(2)} партий на 2 порции`);
+});
+
+test('чит-мил: день не готовится и не покупается, генератор его обходит', () => {
+  const { w, T } = boot();
+  const wk = T.S.weeks[0], before = T.shopping(wk);
+  wk.cheat = [0, 0, 0, 0, 0, 1, 0];
+  for (const e of T.cookPlan(wk)) { assert.ok(!e.occ.some((o) => o.di === 5), 'суббота в готовке'); assert.ok(!T.busyEv(e), `готовка в вечер чит-мила: ${e.id}`); }
+  const after = T.shopping(wk);
+  assert.ok(after.coffee === before.coffee - 2, 'кофе субботы не покупается');
+  // чекбокс в «Плане»
+  w.location.hash = 'plan'; w.dispatchEvent(new w.HashChangeEvent('hashchange'));
+  const box = w.document.querySelector('[data-cheat="2"]');
+  box.checked = true; box.dispatchEvent(new w.Event('change', { bubbles: true }));
+  assert.equal(T.S.weeks[0].cheat[2], 1);
+  assert.match(w.document.querySelector('.cheatday').textContent, /День без готовки/);
+  // сохранение и проверка состояния
+  same(T.valid({ weeks: [{ name: 'A', days: [], cheat: [1, 0, 'x', 1] }] }).weeks[0].cheat, [1, 0, 1, 1, 0, 0, 0]);
+  // генератор с чит-милом в разные дни
+  for (const c of [[0, 0, 0, 0, 0, 1, 0], [0, 0, 1, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 1]]) for (let s = 1; s <= 25; s++) {
+    const days = T.genWeek(T.rng(s), c), wc = { days, cheat: c }, lim = T.limits();
+    days.forEach((d, di) => { if (c[di]) return; const t = T.dayTot(d); assert.ok(t.k <= lim.cap && t.k >= lim.low && t.p >= 110, `чит ${c} день ${di}`); });
+    for (const e of T.cookPlan(wc)) { assert.ok(!T.busyEv(e), `чит ${c}: готовка ${e.id} в день ${e.cook}`); assert.ok(Math.max(...e.occ.map((o) => o.di)) - e.cook <= T.DISH[e.id].keeps || T.DISH[e.id].keeps === 0); }
+  }
+});
+
+test('раздельные завтраки и вечер: её блюдо, её калории и покупки', () => {
+  const { w, T } = boot();
+  const wk = T.S.weeks[0], cnt = (need) => JSON.stringify(need);
+  const base = T.shopping(wk);
+  T.S.split.b = 1; T.S.split.e = 1;
+  same(JSON.parse(cnt(T.shopping(wk))), JSON.parse(cnt(base)), 'без её блюд ничего не меняется');
+  T.genHer(wk.days, T.rng(5));
+  wk.days.forEach((d, di) => { for (const k of ['b', 'e']) assert.ok(d.her && d.her[k] && d.her[k][0] !== d[k][0], `день ${di} ${k}: ей то же`); });
+  // покупки = сумма его и её порций
+  const direct = {};
+  wk.days.forEach((d) => { for (const k of ALL(T)) for (const x of T.eaters(d, k)) for (const l of T.rawLines(x.id, x.side)) direct[l.ing] = (direct[l.ing] || 0) + T.portion(l, x.who); });
+  const shop = T.shopping(wk);
+  for (const i in direct) if (direct[i]) assert.ok(Math.abs(shop[i] - direct[i]) < 1e-6, `${i}: ${shop[i]} ≠ ${direct[i]}`);
+  // её калории считаются по её блюду
+  const d0 = wk.days[0], h = T.dayTotHer(d0), same0 = T.dayTotHer({ ...d0, her: null });
+  const diff = T.macrosHer(d0.her.b[0], undefined, 'b').k - T.macrosHer(d0.b[0], undefined, 'b').k + T.macrosHer(d0.her.e[0], undefined, 'e').k - T.macrosHer(d0.e[0], undefined, 'e').k;
+  assert.ok(Math.abs(h.k - same0.k - diff) < 1e-6);
+  // в «Плане» строка «Ей», окно её блюда, замена только её приёма
+  w.location.hash = 'plan'; w.dispatchEvent(new w.HashChangeEvent('hashchange'));
+  assert.ok(w.document.querySelector('[data-open="0:b:her"]'));
+  const his = d0.b[0];
+  T.openModal({ di: 0, k: 'b', who: 'her' });
+  assert.match(w.document.querySelector('#modal .kick').textContent, /ей/);
+  T.closeModal();
+  w.document.querySelector('[data-swap="0:b:her"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  assert.equal(T.S.weeks[0].days[0].b[0], his, 'его завтрак не тронут');
+  // выключили — снова одно блюдо на двоих, её выбор сохраняется
+  T.S.split.b = 0; T.S.split.e = 0;
+  same(JSON.parse(cnt(T.shopping(wk))), JSON.parse(cnt(base)));
+  assert.ok(T.valid(JSON.parse(JSON.stringify(T.S))).weeks[0].days[0].her.b);
+  // её приготовленный завтрак — отдельная партия «ей»
+  T.S.split.b = 1;
+  wk.days[0].her.b = ['b_cass']; wk.days[1].her = { b: ['b_cass'] };
+  const e = T.cookPlan(wk).find((x) => x.id === 'b_cass');
+  assert.equal(T.batchInfo(e).me, 0); assert.equal(T.batchInfo(e).her, 2);
 });
