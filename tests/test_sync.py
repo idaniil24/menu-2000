@@ -178,8 +178,11 @@ class ThreadCapTest(unittest.TestCase):
             while True:
                 try:
                     c = http.client.HTTPConnection("127.0.0.1", port, timeout=12)
-                    c.request("GET", "/api/health")
-                    self.assertEqual(c.getresponse().status, 200)
+                    try:
+                        c.request("GET", "/api/health")
+                        self.assertEqual(c.getresponse().status, 200)
+                    finally:
+                        c.close()
                     break
                 except (OSError, http.client.HTTPException):
                     if time.time() > deadline:
@@ -187,4 +190,5 @@ class ThreadCapTest(unittest.TestCase):
                     time.sleep(0.5)
         finally:
             srv.shutdown()
+            srv.server_close()
 

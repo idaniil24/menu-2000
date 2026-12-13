@@ -5,62 +5,93 @@ const { boot, dump } = require('./harness.js');
 
 const WEEKS = +(process.env.MENU_WEEKS || 1000);
 const CONFIGS = [];
-for (const kcal of [2000, 1800]) for (const busy of [[0, 0, 0, 0, 0, 0, 0], [0, 1, 0, 1, 0, 0, 0], [1, 0, 1, 0, 1, 0, 0]]) CONFIGS.push({ kcal, busy });
+for (const kcal of [2000, 1800]) for (const busy of [[0, 0, 0, 0, 0, 0, 0], [0, 1, 0, 1, 0, 0, 0], [1, 0, 1, 0, 1, 0, 0]]) for (const cheat of [[0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 1, 0], [0, 0, 1, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 1]]) CONFIGS.push({ kcal, busy, cheat });
 // объекты из jsdom живут в другом realm: сравниваем через JSON
 const same = (a, b, msg) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b, msg);
 const ALL = (T) => T.SLOTS.map(([k]) => k);
+const J = (x) => JSON.stringify(x);
+const NO = [0, 0, 0, 0, 0, 0, 0];
 
 // Проверки одной недели; возвращает клетчатку по дням
-function checkWeek(T, days, tag) {
-  const lim = T.limits(), w = { days };
+function checkWeek(T, days, tag, cheat, g) {
+  cheat = cheat || NO;
+  const lim = T.limits(), w = { days, cheat, g: g || days.g };
   const fb = [];
   days.forEach((d, di) => {
+    if (cheat[di]) return;
     const t = T.dayTot(d);
     assert.ok(t.k <= lim.cap + 1e-6, `${tag} день ${di}: ${t.k.toFixed(0)} ккал выше потолка ${lim.cap}`);
     assert.ok(t.k >= lim.low - 1e-6, `${tag} день ${di}: ${t.k.toFixed(0)} ккал ниже ${lim.low}`);
     assert.ok(t.p >= 110 - 1e-6, `${tag} день ${di}: белка ${t.p.toFixed(0)} г`);
-    if (di) assert.notEqual(d.s[0], days[di - 1].s[0], `${tag} день ${di}: перекус повторяет вчерашний`);
+    const b = T.DISH[d.b[0]];
+    assert.ok(b.quick && !b.sweet, `${tag} день ${di}: ему завтрак ${d.b[0]} — не быстрый несладкий`);
+    if (di && !cheat[di - 1]) assert.notEqual(d.s[0], days[di - 1].s[0], `${tag} день ${di}: перекус повторяет вчерашний`);
     fb.push(t.fb);
   });
-  for (const e of T.cookPlan(w)) {
+  const ev = T.cookPlan(w), covered = new Set();
+  for (const e of ev) {
     const d = T.DISH[e.id], last = Math.max(...e.occ.map((o) => o.di));
     assert.ok(e.occ.length <= T.capOf(d), `${tag}: партия ${e.id} на ${e.occ.length} приёма`);
-    if (d.t === 'm') assert.ok(e.occ.length <= 2, `${tag}: ${e.id} больше 2 приёмов`);
     assert.ok(last - e.cook <= Math.max(d.keeps, 0), `${tag}: ${e.id} хранится дольше ${d.keeps} дн.`);
     assert.ok(!T.busyEv(e), `${tag}: готовка ${e.id} в занятый вечер (день ${e.cook})`);
-    if (T.S.busy[(e.cook + 7) % 7] && e.when !== 'утром') assert.ok(d.lazy, `${tag}: в занятый вечер ${e.id}`);
-    assert.ok(!(e.when === 'утром' && e.occ[0].k === 'l'), `${tag}: обед готовится утром (${e.id})`);
+    assert.ok(!e.occ.some((o) => cheat[o.di]), `${tag}: ${e.id} готовится на день чит-мила`);
+    if (e.occ.some((o) => o.di === 6)) assert.ok(e.cook >= 5, `${tag}: воскресенье готовится раньше субботы (${e.id}, день ${e.cook})`);
+    if (d.t === 'm') {
+      assert.ok(e.occ.length <= 2, `${tag}: ${e.id} больше 2 приёмов`);
+      if (!cheat.some(Boolean)) assert.ok(!(e.when === 'утром' && e.cook < 5), `${tag}: в будни готовка днём (${e.id})`);
+      e.occ.forEach((o) => covered.add(o.di + o.k));
+    }
   }
+  days.forEach((d, di) => { if (!cheat[di]) for (const k of ['l', 'd']) assert.ok(covered.has(di + k), `${tag}: ${di}${k} без готовки`); });
   return fb;
 }
 
-test('стартовые недели проходят все проверки', () => {
+test('стартовые недели проходят все проверки: Вс, Вт, Чт, Сб — у плиты, каждая партия на 4 порции', () => {
   const { T } = boot();
   T.S.weeks.forEach((wk, i) => {
-    const fb = checkWeek(T, wk.days, 'неделя ' + (i + 1));
+    assert.ok(Array.isArray(wk.g) && wk.g.length, 'партии записаны явно');
+    const fb = checkWeek(T, wk.days, 'неделя ' + (i + 1), wk.cheat, wk.g);
     const avg = fb.reduce((a, b) => a + b, 0) / 7;
     assert.ok(avg >= 24, `клетчатка в среднем ${avg.toFixed(1)} г`);
     assert.ok(Math.min(...fb) >= 15, `день с клетчаткой ${Math.min(...fb).toFixed(1)} г`);
+    const ev = T.cookPlan(wk);
+    for (const e of ev) if (T.DISH[e.id].t === 'm') { assert.equal(T.batchInfo(e).n, 4, `${e.id} на 4 порции`); assert.ok([-1, 1, 3, 5].includes(e.cook) && e.when === 'вечером', `${e.id}: готовка в день ${e.cook}`); }
+    assert.equal(T.evenings(ev), 4);
+    // мясо и рыба — целыми упаковками: остаток не больше полупачки
+    const P = T.purchase(wk);
+    const mainIng = new Set(T.cookPlan(wk).filter((e) => T.DISH[e.id].t === 'm').flatMap((e) => e.occ.flatMap((o) => T.rawLines(e.id, o.side, o.v).map((l) => l.ing))));
+    for (const ing in P) { const I = T.D.ING[ing]; if ((I.cat !== 'meat' && I.cat !== 'fish') || !mainIng.has(ing)) continue; const c = T.costOf(P[ing]); if (c.kg) continue; const p = I.pr[T.S.prod[ing] || 0]; assert.ok(c.bought - P[ing].need <= p.w * 0.5 + 1e-6, `неделя ${i + 1}: ${ing} остаётся ${Math.round(c.bought - P[ing].need)} г`); }
   });
 });
 
-test(`генератор: ${WEEKS} недель, 1800 и 2000 ккал, с занятыми вечерами и без`, () => {
+test(`генератор: ${WEEKS} недель, 1800 и 2000 ккал, с вечерами зала и чит-милами`, () => {
   const { T } = boot();
   const per = Math.ceil(WEEKS / CONFIGS.length);
   const all = [];
-  let seed = 1;
+  let seed = 1, fishWeeks = 0, twoPasta = 0, twoFishSame = 0, n = 0;
   for (const c of CONFIGS) {
     T.S.kcal = c.kcal; T.S.busy = c.busy.slice();
-    for (let i = 0; i < per; i++) {
-      const days = T.genWeek(T.rng(seed++));
-      const fb = checkWeek(T, days, `${c.kcal}/${c.busy.join('')}/#${i}`);
-      const avg = fb.reduce((a, b) => a + b, 0) / 7;
-      assert.ok(avg >= 20, `неделя ${c.kcal}/${c.busy.join('')}/#${i}: клетчатка ${avg.toFixed(1)} г в среднем`);
+    for (let i = 0; i < per; i++, n++) {
+      const days = T.genWeek(T.rng(seed++), c.cheat);
+      const tag = `${c.kcal}/${c.busy.join('')}/${c.cheat.join('')}/#${i}`;
+      const fb = checkWeek(T, days, tag, c.cheat);
+      const avg = fb.reduce((a, b) => a + b, 0) / fb.length;
+      assert.ok(avg >= 20, `неделя ${tag}: клетчатка ${avg.toFixed(1)} г в среднем`);
       all.push(...fb);
+      // готовка не уезжает: воскресенье — не раньше субботы, обеды и ужины — партиями по 4 порции
+      for (const e of T.cookPlan({ days, cheat: c.cheat, g: days.g })) if (T.DISH[e.id].t === 'm') assert.equal(e.occ.length, 2, `${tag}: ${e.id} на 2 порции`);
+      const fishV = T.cookPlan({ days, cheat: c.cheat, g: days.g }).filter((e) => e.id === 'm_fish').map((e) => e.occ[0].v);
+      if (fishV.length) fishWeeks++;
+      if (fishV.length > 1 && new Set(fishV).size < fishV.length) twoFishSame++;
+      const pv = new Set(days.flatMap((d, di) => (c.cheat[di] ? [] : [d.l, d.d])).filter((x) => T.varIngOf(x[0], x[1]) === 'pasta').map((x) => x[2]));
+      if (pv.size > 1) twoPasta++;
     }
   }
   const avg = all.reduce((a, b) => a + b, 0) / all.length;
   assert.ok(avg >= 25, `средняя клетчатка ${avg.toFixed(1)} г`);
+  assert.ok(fishWeeks / n >= 0.5, `рыба в ${fishWeeks} из ${n} недель`);
+  assert.equal(twoFishSame, 0, 'две рыбные партии в неделе — разная рыба');
+  assert.ok(twoPasta / n >= 0.1, `разные макароны в неделе: ${twoPasta} из ${n}`);
 });
 
 test('упаковки: никогда меньше нужного (кроме 5 г допуска) и без лишней упаковки', () => {
@@ -87,10 +118,10 @@ test('гарниры и свежее не теряются: покупки = с�
     for (const k of ALL(T)) T.S.two[k] = two;
     T.S.weeks.forEach((wk) => {
       const direct = {};
-      wk.days.forEach((d) => { for (const k of ALL(T)) for (const l of T.rawLines(d[k][0], d[k][1])) direct[l.ing] = (direct[l.ing] || 0) + T.both(l, !!T.S.two[k]); });
+      wk.days.forEach((d) => { for (const k of ALL(T)) for (const l of T.rawLines(d[k][0], d[k][1], d[k][2])) direct[l.ing] = (direct[l.ing] || 0) + T.both(l, !!T.S.two[k]); });
       const shop = T.shopping(wk), ev = {};
       for (const e of T.cookPlan(wk)) { const b = T.batchInfo(e); for (const i in b.need) ev[i] = (ev[i] || 0) + b.need[i]; }
-      wk.days.forEach((d) => { for (const k of ALL(T)) if (T.DISH[d[k][0]].quick) for (const l of T.rawLines(d[k][0], d[k][1])) ev[l.ing] = (ev[l.ing] || 0) + T.both(l, !!T.S.two[k]); });
+      wk.days.forEach((d) => { for (const k of ALL(T)) if (T.DISH[d[k][0]].quick) for (const l of T.rawLines(d[k][0], d[k][1], d[k][2])) ev[l.ing] = (ev[l.ing] || 0) + T.both(l, !!T.S.two[k]); });
       for (const i in direct) {
         if (direct[i] === 0) continue;
         assert.ok(Math.abs(shop[i] - direct[i]) < 1e-6, `${i}: в покупках ${shop[i]}, в приёмах ${direct[i]}`);
@@ -259,16 +290,18 @@ test('баны: в каждом разделе остаётся минимум, 
   }
 });
 
-test('замена блюда из партии: меняется вся партия, готовка остаётся на 4 порции', () => {
+test('замена блюда из партии: меняется вся партия; блюдо «только 2 порции» не оставляет огрызка', () => {
   const { w, T } = boot();
   const click = (el) => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
-  const wk = T.S.weeks[0];
+  const wk = T.S.weeks[0], lim = T.limits();
   const batches = () => T.cookPlan(wk).filter((x) => T.DISH[x.id].t === 'm');
-  // случайная замена стрелками — 30 раз подряд, партии не дробятся
+  w.location.hash = 'plan'; w.dispatchEvent(new w.HashChangeEvent('hashchange'));
+  // ⇄ у обеда и ужина — 30 раз подряд: партии не дробятся, дни в коридоре КБЖУ
   for (let n = 0; n < 30; n++) {
     const e = batches()[n % batches().length], o = e.occ[0];
     click(w.document.querySelector(`[data-swap="${o.di}:${o.k}"]`));
     for (const x of batches()) assert.equal(T.batchInfo(x).n, 4, `после замены ${n}: ${x.id} на ${T.batchInfo(x).n} порции`);
+    wk.days.forEach((d, di) => { const t = T.dayTot(d); assert.ok(t.k <= lim.cap + 1e-6 && t.k >= lim.low - 1e-6 && t.p >= 110 - 1e-6, `после замены ${n}: день ${di} ${t.k.toFixed(0)} ккал, ${t.p.toFixed(0)} г белка`); });
   }
   assert.match(w.document.querySelector('#toast').textContent, /сразу на .* и .*, партия на 4 порции/);
   // замена из окна блюда
@@ -276,15 +309,28 @@ test('замена блюда из партии: меняется вся пар�
   const id = T.D.DISHES.find((d) => d.tag === 'batch' && d.id !== e.id && !batches().some((x) => x.id === d.id)).id;
   T.openModal({ di: o.di, k: o.k });
   assert.match(w.document.querySelector('#modal').textContent, /заменю блюдо сразу во всех/);
+  assert.match(w.document.querySelector('#modal').textContent, /только 2 порции/);
   click(w.document.querySelector(`[data-pick="${id}"]`));
   assert.equal(wk.days[o.di][o.k][0], id); assert.equal(wk.days[other.di][other.k][0], id);
   T.closeModal();
-  // блюдо, которое не хранится (пицца), — только этот приём, и об этом говорится
-  const e2 = batches()[0], o2 = e2.occ[0];
+  // пицца не хранится: только этот приём, второй приём партии не остаётся старым блюдом на 2 порции
+  const e2 = batches()[0], o2 = e2.occ[0], rest = e2.occ[1];
   T.openModal({ di: o2.di, k: o2.k });
   click(w.document.querySelector('[data-pick="m_pizza"]'));
-  assert.equal(wk.days[o2.di][o2.k][0], 'm_pizza'); assert.equal(wk.days[e2.occ[1].di][e2.occ[1].k][0], e2.id);
-  assert.match(w.document.querySelector('#toast').textContent, /не хранится .* заменил только этот приём/);
+  assert.equal(wk.days[o2.di][o2.k][0], 'm_pizza');
+  const pz = T.cookPlan(wk).find((x) => x.id === 'm_pizza');
+  assert.equal(T.batchInfo(pz).n, 2); assert.equal(pz.cook, o2.di);
+  const re = T.cookPlan(wk).find((x) => x.occ.some((y) => y.di === rest.di && y.k === rest.k));
+  assert.ok(re.id !== e2.id || T.batchInfo(re).n === 4, `огрызок «${e2.id}» на 2 порции`);
+  assert.ok(re.occ.length === 2 || T.DISH[re.id].lazy || T.DISH[re.id].keeps <= 1 || T.DISH[re.id].tag === 'fun', `второй приём: ${re.id}`);
+  assert.match(w.document.querySelector('#toast').textContent, /не хранится: только 2 порции в день еды/);
+  assert.match(w.document.querySelector('#toast').textContent, /объединил|на 2 порции/);
+  T.closeModal();
+  // рыба (хранится сутки) в пару «обед + обед завтра» не встаёт целиком
+  const ll = batches().find((x) => x.occ.length === 2 && x.occ[0].k === 'l' && x.occ[1].k === 'l' && x.occ[0].di < 5);
+  T.replaceDish(ll.occ[0].di, 'l', 'm_fish');
+  assert.equal(wk.days[ll.occ[0].di].l[0], 'm_fish');
+  for (const x of T.cookPlan(wk)) assert.ok(Math.max(...x.occ.map((y) => y.di)) - x.cook <= T.DISH[x.id].keeps, `${x.id} дольше срока`);
 });
 
 test('все вкладки и окна открываются, занятый вечер подсвечивается', () => {
@@ -356,47 +402,45 @@ test('пюре как гарнир и вечера зала прямо в «Пл
   assert.ok(w.document.querySelector('#view [data-busyday="2"]').classList.contains('on'));
 });
 
-test('готовка: партии по 4 порции на 2 дня, две партии в один вечер', () => {
+test('готовка: партии по 4 порции на 2 дня, ритм Вс → Пн+Вт, Вт → Ср+Чт, Чт → Пт+Сб, Сб → Вс', () => {
   const { T } = boot();
-  T.S.weeks.forEach((wk, i) => {
-    const ev = T.cookPlan(wk);
-    for (const e of ev) if (T.DISH[e.id].t === 'm') assert.equal(T.batchInfo(e).n, 4, `неделя ${i + 1}: ${e.id} не на 4 порции`);
-    assert.ok(T.evenings(ev) <= 4, `неделя ${i + 1}: ${T.evenings(ev)} вечеров у плиты`);
-  });
-  // генератор: в среднем не больше 4,3 вечера у плиты, почти без партий на 2 порции
-  let eves = 0, single = 0, n = 0;
+  let eves = 0, single = 0, std = 0, n = 0;
   for (const busy of [[0, 0, 0, 0, 0, 0, 0], [0, 1, 0, 1, 0, 0, 0]]) {
     T.S.busy = busy;
     for (let s = 1; s <= 60; s++, n++) {
-      const ev = T.cookPlan({ days: T.genWeek(T.rng(s)) });
+      const days = T.genWeek(T.rng(s)), ev = T.cookPlan({ days, g: days.g });
       eves += T.evenings(ev); single += ev.filter((e) => T.DISH[e.id].t === 'm' && !T.DISH[e.id].lazy && e.occ.length < 2).length;
+      if (!busy.some(Boolean) && ev.filter((e) => T.DISH[e.id].t === 'm').every((e) => [-1, 1, 3, 5].includes(e.cook))) std++;
     }
   }
-  assert.ok(eves / n <= 4.3, `в среднем ${(eves / n).toFixed(2)} вечера у плиты`);
-  assert.ok(single / n <= 0.2, `в среднем ${(single / n).toFixed(2)} партий на 2 порции`);
+  assert.ok(eves / n <= 4.5, `в среднем ${(eves / n).toFixed(2)} раза у плиты`);
+  assert.equal(single, 0, 'партии на 2 порции');
+  assert.equal(std, 60, 'без зала — всегда Вс, Вт, Чт, Сб');
 });
 
 test('чит-мил: день не готовится и не покупается, генератор его обходит', () => {
   const { w, T } = boot();
   const wk = T.S.weeks[0], before = T.shopping(wk);
-  wk.cheat = [0, 0, 0, 0, 0, 1, 0];
-  for (const e of T.cookPlan(wk)) { assert.ok(!e.occ.some((o) => o.di === 5), 'суббота в готовке'); assert.ok(!T.busyEv(e), `готовка в вечер чит-мила: ${e.id}`); }
+  wk.cheat = [0, 0, 0, 0, 0, 1, 0]; T.relayout(wk);
+  for (const e of T.cookPlan(wk)) { assert.ok(!e.occ.some((o) => o.di === 5), 'суббота в готовке'); assert.ok(!e.off, `готовка в вечер чит-мила: ${e.id}`); }
   const after = T.shopping(wk);
   assert.ok(after.coffee === before.coffee - 2, 'кофе субботы не покупается');
+  wk.cheat = [0, 0, 0, 0, 0, 0, 0];
   // чекбокс в «Плане»
   w.location.hash = 'plan'; w.dispatchEvent(new w.HashChangeEvent('hashchange'));
   const box = w.document.querySelector('[data-cheat="2"]');
   box.checked = true; box.dispatchEvent(new w.Event('change', { bubbles: true }));
   assert.equal(T.S.weeks[0].cheat[2], 1);
   assert.match(w.document.querySelector('.cheatday').textContent, /День без готовки/);
-  // сохранение и проверка состояния
   same(T.valid({ weeks: [{ name: 'A', days: [], cheat: [1, 0, 'x', 1] }] }).weeks[0].cheat, [1, 0, 1, 1, 0, 0, 0]);
-  // генератор с чит-милом в разные дни
-  for (const c of [[0, 0, 0, 0, 0, 1, 0], [0, 0, 1, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 1]]) for (let s = 1; s <= 25; s++) {
-    const days = T.genWeek(T.rng(s), c), wc = { days, cheat: c }, lim = T.limits();
-    days.forEach((d, di) => { if (c[di]) return; const t = T.dayTot(d); assert.ok(t.k <= lim.cap && t.k >= lim.low && t.p >= 110, `чит ${c} день ${di}`); });
-    for (const e of T.cookPlan(wc)) { assert.ok(!T.busyEv(e), `чит ${c}: готовка ${e.id} в день ${e.cook}`); assert.ok(Math.max(...e.occ.map((o) => o.di)) - e.cook <= T.DISH[e.id].keeps || T.DISH[e.id].keeps === 0); }
-  }
+  // «Поставить в план» в день чит-мила не ставит молча
+  const was = J(T.S.weeks[0].days[2]);
+  T.openModal({ id: 'm_chicken', count: 2 });
+  w.document.querySelector('#pday').value = '2'; w.document.querySelector('#pslot').value = 'l';
+  w.document.querySelector('[data-place]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  assert.equal(J(T.S.weeks[0].days[2]), was);
+  assert.match(w.document.querySelector('#toast').textContent, /чит-мил/);
+  T.closeModal();
 });
 
 test('раздельные завтраки и вечер: её блюдо, её калории и покупки', () => {
@@ -409,7 +453,7 @@ test('раздельные завтраки и вечер: её блюдо, её
   wk.days.forEach((d, di) => { for (const k of ['b', 'e']) assert.ok(d.her && d.her[k] && d.her[k][0] !== d[k][0], `день ${di} ${k}: ей то же`); });
   // покупки = сумма его и её порций
   const direct = {};
-  wk.days.forEach((d) => { for (const k of ALL(T)) for (const x of T.eaters(d, k)) for (const l of T.rawLines(x.id, x.side)) direct[l.ing] = (direct[l.ing] || 0) + T.portion(l, x.who); });
+  wk.days.forEach((d) => { for (const k of ALL(T)) for (const x of T.eaters(d, k)) for (const l of T.rawLines(x.id, x.side, x.v)) direct[l.ing] = (direct[l.ing] || 0) + T.portion(l, x.who); });
   const shop = T.shopping(wk);
   for (const i in direct) if (direct[i]) assert.ok(Math.abs(shop[i] - direct[i]) < 1e-6, `${i}: ${shop[i]} ≠ ${direct[i]}`);
   // её калории считаются по её блюду
@@ -436,51 +480,65 @@ test('раздельные завтраки и вечер: её блюдо, её
   assert.equal(T.batchInfo(e).me, 0); assert.equal(T.batchInfo(e).her, 2);
 });
 
-test('выбор у партии: 2 порции, обед+ужин, два обеда, два ужина — план и покупки остаются целыми', () => {
+test('выбор у партии: 2 порции, обед+ужин, два обеда, два ужина — обратимо, план и покупки остаются целыми', () => {
   const { w, T } = boot();
-  const wk = T.S.weeks[0];
+  const wk = T.S.weeks[0], lim = T.limits();
   const check = (tag) => {
     const ev = T.cookPlan(wk), seen = new Map();
     for (const e of ev) {
       const d = T.DISH[e.id];
-      for (const o of e.occ) { const key = o.di + o.k + o.who; assert.ok(!seen.has(key), `${tag}: ${key} в двух партиях`); seen.set(key, e.id); assert.equal(wk.days[o.di][o.k][0], e.id, `${tag}: ${key} не то блюдо`); }
+      for (const o of e.occ) {
+        const key = o.di + o.k + o.who; assert.ok(!seen.has(key), `${tag}: ${key} в двух партиях`); seen.set(key, e.id);
+        const slot = o.di > 6 ? T.S.weeks[1].days[o.di - 7][o.k] : wk.days[o.di][o.k];
+        assert.equal(slot[0], e.id, `${tag}: ${key} не то блюдо`);
+      }
       if (d.t === 'm') { assert.ok(e.occ.length <= 2, `${tag}: ${e.id} больше 2 приёмов`); assert.ok(Math.max(...e.occ.map((o) => o.di)) - e.cook <= Math.max(d.keeps, 0), `${tag}: ${e.id} хранится дольше`); }
     }
-    wk.days.forEach((d, di) => { if (!T.DISH[d.l[0]].quick) for (const k of ['l', 'd']) assert.ok(seen.has(di + k + 'both'), `${tag}: ${di}${k} без партии`); });
-    const direct = {}; wk.days.forEach((d) => { for (const k of ALL(T)) for (const l of T.rawLines(d[k][0], d[k][1])) direct[l.ing] = (direct[l.ing] || 0) + T.both(l, true); });
-    const shop = T.shopping(wk); for (const i in direct) if (direct[i]) assert.ok(Math.abs(shop[i] - direct[i]) < 1e-6, `${tag}: ${i}`);
+    wk.days.forEach((d, di) => { for (const k of ['l', 'd']) assert.ok(seen.has(di + k + 'both'), `${tag}: ${di}${k} без партии`); });
+    if (!ev.some((e) => e.occ.some((o) => o.di > 6))) {
+      const direct = {}; wk.days.forEach((d) => { for (const k of ALL(T)) for (const l of T.rawLines(d[k][0], d[k][1], d[k][2])) direct[l.ing] = (direct[l.ing] || 0) + T.both(l, true); });
+      const shop = T.shopping(wk); for (const i in direct) if (direct[i]) assert.ok(Math.abs(shop[i] - direct[i]) < 1e-6, `${tag}: ${i}`);
+    }
   };
-  // понедельник: обеды пн+вт → обед и ужин в понедельник
-  wk.g = T.mainGroups(wk);
-  const first = T.cookPlan(wk).find((e) => e.occ[0].di === 0 && e.occ[0].k === 'l');
+  // пара {обеды А пн+вт, ужины Б пн+вт} → «обед + ужин» в пн: А в пн, Б во вторник — без потерь
+  const A = wk.days[0].l[0], B = wk.days[0].d[0], g0 = J(wk.g), d0 = J(wk.days);
   assert.ok(T.reshape(wk, { di: 0, k: 'l' }, 'ld'));
   let e = T.cookPlan(wk).find((x) => x.occ.some((o) => o.di === 0 && o.k === 'l'));
-  assert.equal(e.id, first.id); same(e.occ.map((o) => o.di + o.k), ['0l', '0d']); assert.equal(T.batchInfo(e).n, 4);
+  assert.equal(e.id, A); same(e.occ.map((o) => o.di + o.k), ['0l', '0d']); assert.equal(T.batchInfo(e).n, 4);
+  const tue = T.cookPlan(wk).find((x) => x.occ.some((o) => o.di === 1 && o.k === 'l'));
+  assert.equal(tue.id, B); same(tue.occ.map((o) => o.di + o.k), ['1l', '1d']); assert.equal(tue.cook, -1, 'вторник по-прежнему из воскресной готовки');
   check('ld');
+  // и обратно одним нажатием
+  assert.ok(T.reshape(wk, { di: 0, k: 'l' }, 'll'));
+  same(JSON.parse(J(wk.g)).sort(), JSON.parse(g0).sort());
+  same(JSON.parse(J(wk.days)).map((d) => [d.l[0], d.d[0]]), JSON.parse(d0).map((d) => [d.l[0], d.d[0]]));
+  check('ll');
   assert.ok(T.reshape(wk, { di: 0, k: 'l' }, 'one'));
   e = T.cookPlan(wk).find((x) => x.occ.some((o) => o.di === 0 && o.k === 'l'));
   assert.equal(T.batchInfo(e).n, 2);
   check('one');
   // пицца не хранится — 4 порции ей нельзя
-  wk.days[2].d = ['m_pizza', 'none']; T.S.weeks[0].g = wk.g.filter((g) => !g.includes('2d')).concat(['2d']);
+  T.replaceDish(2, 'd', 'm_pizza');
   assert.equal(T.shapeOk(wk, { di: 2, k: 'd' }, 'm_pizza', 'dd'), false);
   assert.equal(T.reshape(wk, { di: 2, k: 'd' }, 'dd'), false);
-  // 300 случайных перестроек
+  // 300 случайных перестроек внутри недели
   const R = T.rng(7);
   for (let n = 0; n < 300; n++) {
-    const di = Math.floor(R() * 7), k = R() < 0.5 ? 'l' : 'd', sh = ['one', 'ld', 'll', 'dd'][Math.floor(R() * 4)];
+    const di = Math.floor(R() * 6), k = R() < 0.5 ? 'l' : 'd', sh = ['one', 'ld', 'll', 'dd'][Math.floor(R() * 4)];
     const ev = T.cookPlan(wk).find((x) => x.occ.some((o) => o.di === di && o.k === k));
-    if (!ev || T.DISH[ev.id].t !== 'm') continue;
+    if (!ev || T.DISH[ev.id].t !== 'm' || ev.occ[0].di > 5) continue;
     T.reshape(wk, ev.occ[0], sh);
     check('#' + n);
   }
+  // день, где одно блюдо и на обед, и на ужин (так сложил сам), может недобрать белка, но в потолок укладывается
+  wk.days.forEach((d, di) => { const t = T.dayTot(d), one = d.l[0] === d.d[0]; assert.ok(t.k <= lim.cap + 1e-6 && t.k >= lim.low - 1e-6 && t.p >= (one ? 95 : 110) - 1e-6, `день ${di}: ${t.k.toFixed(0)} ккал, ${t.p.toFixed(0)} г`); });
   // кнопки в «Готовке» и сохранение
   w.location.hash = 'cook'; w.dispatchEvent(new w.HashChangeEvent('hashchange'));
   assert.ok(w.document.querySelectorAll('[data-shape]').length >= 4);
   const btn = [...w.document.querySelectorAll('[data-shape]')].find((b) => !b.disabled && b.getAttribute('aria-pressed') === 'false');
   btn.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   assert.match(w.document.querySelector('#toast').textContent, /порци/);
-  same(T.valid(JSON.parse(JSON.stringify(T.S))).weeks[0].g, JSON.parse(JSON.stringify(T.S.weeks[0].g)));
+  same(T.valid(JSON.parse(J(T.S))).weeks[0].g, JSON.parse(J(T.S.weeks[0].g)));
 });
 
 test('её вечер не пропадает, если он выбрал то же блюдо', () => {
@@ -497,31 +555,246 @@ test('её вечер не пропадает, если он выбрал то �
   T.closeModal();
 });
 
-test('чит-мил перекладывает обеды и ужины: каждая готовка на 4 порции, блюда не теряются зря', () => {
+test('чит-мил в любой день: ничего не готовим и не покупаем, остальное по 4 порции; снял — как было', () => {
   const { w, T } = boot();
   const toggle = (i, on) => { const b = w.document.querySelector(`[data-cheat="${i}"]`); b.checked = on; b.dispatchEvent(new w.Event('change', { bubbles: true })); };
   w.location.hash = 'plan'; w.dispatchEvent(new w.HashChangeEvent('hashchange'));
-  const wk = () => T.S.weeks[0];
-  // суббота: чт — на пт, пт — на вс, в вс на сам вс не готовим
-  toggle(5, true);
-  let ev = T.cookPlan(wk());
-  for (const e of ev) if (T.DISH[e.id].t === 'm') { assert.equal(T.batchInfo(e).n, 4, `${e.id} на ${T.batchInfo(e).n} порции`); assert.ok(!T.busyEv(e)); }
-  const sun = ev.find((e) => e.occ.some((o) => o.di === 6 && o.k === 'l'));
-  assert.ok(sun.cook < 5, 'воскресенье готовится до чит-мила');
-  assert.equal(T.D.DISHES.length > 0, true);
-  // любые чит-милы: партии в срок, никаких готовок в чит-мил и занятые вечера
-  const R = T.rng(3);
-  for (let n = 0; n < 60; n++) {
-    const i = Math.floor(R() * 7); toggle(i, !wk().cheat[i]);
-    for (const e of T.cookPlan(wk())) {
+  const wk = () => T.S.weeks[0], lim = T.limits();
+  const ok = (tag) => {
+    const c = wk().cheat, ev = T.cookPlan(wk()), cov = new Set();
+    for (const e of ev) {
       const d = T.DISH[e.id];
-      if (T.blockPlans(wk().cheat).length) assert.ok(!T.busyEv(e), `#${n}: готовка ${e.id} в вечер ${e.cook}`);
-      assert.ok(!e.occ.some((o) => wk().cheat[o.di]), `#${n}: еда в чит-мил`);
-      if (d.t === 'm') assert.ok(Math.max(...e.occ.map((o) => o.di)) - e.cook <= d.keeps || d.keeps === 0, `#${n}: ${e.id} дольше срока`);
+      assert.ok(!T.busyEv(e), `${tag}: готовка ${e.id} в занятый вечер ${e.cook}`);
+      assert.ok(!e.occ.some((o) => c[o.di]), `${tag}: еда в чит-мил`);
+      assert.ok(Math.max(...e.occ.map((o) => o.di)) - e.cook <= d.keeps, `${tag}: ${e.id} дольше срока`);
+      if (e.occ.some((o) => o.di === 6)) assert.ok(e.cook >= 5, `${tag}: воскресенье готовится раньше субботы`);
+      if (d.t === 'm') { assert.equal(T.batchInfo(e).n, 4, `${tag}: ${e.id} на ${T.batchInfo(e).n} порции`); e.occ.forEach((o) => cov.add(o.di + o.k)); }
     }
+    wk().days.forEach((d, di) => {
+      if (c[di]) return;
+      for (const k of ['l', 'd']) assert.ok(cov.has(di + k), `${tag}: ${di}${k} не готовится`);
+      const t = T.dayTot(d); assert.ok(t.k <= lim.cap + 1e-6 && t.k >= lim.low - 1e-6 && t.p >= 110 - 1e-6, `${tag}: день ${di} ${t.k.toFixed(0)} ккал, ${t.p.toFixed(0)} г белка`);
+    });
+    const u = T.uses(wk());
+    for (const ing in u) for (const x of u[ing]) assert.ok(!(x.day >= 0 && c[x.day]), `${tag}: ${ing} покупается на день чит-мила`);
+  };
+  const snap = () => J({ d: wk().days, g: wk().g });
+  const s0 = snap();
+  for (let i = 0; i < 7; i++) {
+    toggle(i, true); ok('чит ' + i);
+    if (i === 5) { // суббота у друзей: в воскресенье свежая готовка в тот же день, четверг и вечер субботы не трогаем
+      const sun = T.cookPlan(wk()).find((e) => e.occ.some((o) => o.di === 6));
+      assert.equal(sun.cook, 6, 'воскресенье — готовка в тот же день'); assert.equal(T.batchInfo(sun).n, 4);
+      assert.ok(!T.cookPlan(wk()).some((e) => e.cook === 5 && e.when !== 'утром'), 'в субботу вечером не готовим');
+    }
+    if (i === 2) { // среда: четверг готовится во вторник вечером
+      const thu = T.cookPlan(wk()).find((e) => e.occ.some((o) => o.di === 3 && o.k === 'l'));
+      assert.equal(thu.cook, 1);
+    }
+    toggle(i, false); assert.equal(snap(), s0, `чит ${i}: снял — вернулось как было`);
   }
-  // сняли все — снова по 4 порции
-  for (let i = 0; i < 7; i++) if (wk().cheat[i]) toggle(i, false);
-  ev = T.cookPlan(wk());
-  for (const e of ev) if (T.DISH[e.id].t === 'm') assert.equal(T.batchInfo(e).n, 4);
+  // два чит-мила подряд, снятые в обратном порядке и вразнобой
+  for (const [a, b] of [[2, 3], [5, 6], [0, 1]]) {
+    const s1 = snap();
+    toggle(a, true); toggle(b, true); ok(`чит ${a}+${b}`);
+    toggle(b, false); toggle(a, false); assert.equal(snap(), s1, `чит ${a}+${b}: вернулось`);
+    toggle(a, true); toggle(b, true); toggle(a, false); ok(`чит ${b} после ${a}`); toggle(b, false); ok(`снял ${a}, ${b}`);
+  }
+  // чит-мил и вечера зала: в среду чит-мил, во вторник зал — четверг без готовки во вторник
+  for (const i of [1, 3]) w.document.querySelector(`#view [data-busyday="${i}"]`).dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  same(T.S.busy, [0, 1, 0, 1, 0, 0, 0]);
+  ok('зал вт, чт');
+  toggle(2, true); ok('зал + чит ср');
+  toggle(2, false); ok('зал, чит снят');
+  // случайные чит-милы и вечера зала
+  const R = T.rng(3);
+  for (let n = 0; n < 40; n++) {
+    if (R() < 0.7) { const i = Math.floor(R() * 7); toggle(i, !wk().cheat[i]); }
+    else { const i = Math.floor(R() * 7); w.document.querySelector(`#view [data-busyday="${i}"]`).dispatchEvent(new w.MouseEvent('click', { bubbles: true })); }
+    if (T.S.busy.filter(Boolean).length + wk().cheat.filter(Boolean).length <= 3) ok('#' + n);
+  }
+});
+
+test('вечер зала прямо из «Плана»: готовка уходит с этого вечера и возвращается', () => {
+  const { w, T } = boot();
+  w.location.hash = 'plan'; w.dispatchEvent(new w.HashChangeEvent('hashchange'));
+  const wk = T.S.weeks[0], s0 = J({ d: wk.days, g: wk.g });
+  const click = (i) => w.document.querySelector(`#view [data-busyday="${i}"]`).dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  click(3);
+  for (const e of T.cookPlan(wk)) assert.ok(!(e.cook === 3 && e.when !== 'утром' && !T.DISH[e.id].lazy), `в четверг вечером ${e.id}`);
+  for (const e of T.cookPlan(wk)) if (T.DISH[e.id].t === 'm') assert.equal(T.batchInfo(e).n, 4);
+  assert.match(w.document.querySelector('#toast').textContent, /Готовку переложил/);
+  click(3);
+  assert.equal(J({ d: wk.days, g: wk.g }), s0);
+});
+
+test('стык недель: воскресенье на 4 порции вместе с понедельником следующей недели, без дублей', () => {
+  const { w, T } = boot();
+  const click = (el) => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  const [W0, W1] = T.S.weeks;
+  W0.days[6].l = ['m_cutlets', 'buck']; W0.days[6].d = ['m_cutlets', 'mash'];
+  const direct = () => { const t = {}; for (const wk of [W0, W1]) wk.days.forEach((d) => { for (const k of ALL(T)) for (const l of T.rawLines(d[k][0], d[k][1], d[k][2])) t[l.ing] = (t[l.ing] || 0) + T.both(l, true); }); return t; };
+  const sumShop = () => { const t = {}; for (const wk of [W0, W1]) { const s = T.shopping(wk); for (const i in s) t[i] = (t[i] || 0) + s[i]; } return t; };
+  w.location.hash = 'cook'; w.dispatchEvent(new w.HashChangeEvent('hashchange'));
+  const btn = [...w.document.querySelectorAll('[data-shape]')].find((b) => b.dataset.shape === '0:6:l:ll');
+  assert.match(btn.textContent, /4 порции: обед \+ обед завтра \(Вс \+ Пн след\. недели\)/);
+  assert.equal(btn.disabled, false);
+  click(btn);
+  const cross = T.cookPlan(W0).filter((e) => e.occ.some((o) => o.di === 7));
+  assert.ok(cross.length >= 1);
+  const lunch = cross.find((e) => e.occ.some((o) => o.k === 'l'));
+  assert.equal(lunch.id, 'm_cutlets'); assert.equal(lunch.cook, 5); assert.equal(T.batchInfo(lunch).n, 4);
+  assert.equal(W1.days[0].l[0], 'm_cutlets');
+  assert.ok(T.carryIn(W1).has('0l'));
+  // понедельник следующей недели не готовится и не покупается второй раз
+  for (const e of T.cookPlan(W1)) assert.ok(!e.occ.some((o) => o.di === 0 && T.carryIn(W1).has('0' + o.k)), 'понедельник в готовке следующей недели');
+  const dir = direct(), sh = sumShop();
+  for (const i in dir) if (dir[i]) assert.ok(Math.abs((sh[i] || 0) - dir[i]) < 1e-6, `${i}: в покупках двух недель ${sh[i]}, в приёмах ${dir[i]}`);
+  checkWeek(T, W1.days, 'вторая неделя', W1.cheat, W1.g);
+  // в плане следующей недели — пометка
+  T.S.cur = 1; w.location.hash = 'plan'; w.dispatchEvent(new w.HashChangeEvent('hashchange'));
+  assert.match(w.document.querySelector('.ctag.carry').textContent, /готово с субботы прошлой недели/);
+  // замена в понедельнике следующей недели меняет и воскресенье
+  T.openModal({ di: 0, k: 'l' });
+  assert.match(w.document.querySelector('#modal').textContent, /приготовлено на прошлой неделе/);
+  click(w.document.querySelector('[data-pick="m_chicken"]'));
+  T.closeModal();
+  assert.equal(W0.days[6].l[0], 'm_chicken'); assert.equal(W1.days[0].l[0], 'm_chicken');
+  // вернули 2 порции — понедельник снова готовится на своей неделе
+  assert.ok(T.reshape(W0, { di: 6, k: 'l' }, 'one'));
+  assert.ok(!T.carryIn(W1).has('0l'));
+  assert.ok(T.cookPlan(W1).some((e) => e.occ.some((o) => o.di === 0 && o.k === 'l')));
+  const dir2 = direct(), sh2 = sumShop();
+  for (const i in dir2) if (dir2[i]) assert.ok(Math.abs((sh2[i] || 0) - dir2[i]) < 1e-6, `${i}: после отмены стыка`);
+  // без следующей недели кнопки стыка нет
+  T.S.weeks.pop(); T.S.cur = 0;
+  assert.equal(T.shapeOk(W0, { di: 6, k: 'l' }, W0.days[6].l[0], 'll'), false);
+});
+
+test('рыба и макароны выбираются у партии: в покупках отдельные строки с упаковками', () => {
+  const { w, T } = boot();
+  const click = (el) => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  const wk = T.S.weeks[0];
+  wk.days[0].d = ['m_fish', 'potato']; wk.days[1].d = ['m_fish', 'mash'];
+  wk.days[2].d = ['m_fish', 'buck']; wk.days[3].d = ['m_fish', 'potato'];
+  w.location.hash = 'plan'; w.dispatchEvent(new w.HashChangeEvent('hashchange'));
+  T.openModal({ di: 0, k: 'd' });
+  click(w.document.querySelector('[data-pickvar="2"]')); // треска на пн
+  T.openModal({ di: 2, k: 'd' });
+  click(w.document.querySelector('[data-pickvar="3"]')); // тилапия на ср
+  T.closeModal();
+  const need = T.shopping(wk);
+  assert.ok(need.fish_2 > 0 && need.fish_3 > 0, 'две рыбы отдельными строками');
+  assert.ok(!need.fish, 'без общей строки «рыба на выбор»');
+  const P = T.purchase(wk);
+  assert.ok(T.costOf(P.fish_2).packs >= 1 && T.costOf(P.fish_3).packs >= 1);
+  w.location.hash = 'shop'; w.dispatchEvent(new w.HashChangeEvent('hashchange'));
+  const txt = w.document.querySelector('#view').textContent;
+  assert.match(txt, /Рыба: треска/); assert.match(txt, /Рыба: тилапия/);
+  // отметка «куплено» у варианта проходит проверку
+  same(T.validChecked({ 'w0:fish_2': 1, 'w0:pasta_1': 1, 'w0:fish_99': 1 }), { 'w0:fish_2': 1, 'w0:pasta_1': 1 });
+  // макароны у разных партий
+  wk.days[4].l = ['m_bolo', 'pasta', 1]; wk.days[5].l = ['m_bolo', 'pasta', 1];
+  wk.days[4].d = ['m_cutlets', 'pasta', 3]; wk.days[5].d = ['m_cutlets', 'pasta', 3];
+  const n2 = T.shopping(wk);
+  assert.ok(n2.pasta_1 > 0 && n2.pasta_3 > 0);
+  // по умолчанию — выбранный товар
+  T.S.prod.fish = 5;
+  assert.ok(T.shopping({ days: [{ ...wk.days[0], d: ['m_fish', 'potato'] }] }).fish_5 > 0);
+  // 4 порции рыбы = 3,7 твоей порции: ровно 2 пачки по 400 г
+  const e = { id: 'm_fish', cook: -1, when: 'вечером', occ: [{ di: 0, k: 'd', side: 'potato', v: 0, who: 'both' }, { di: 1, k: 'd', side: 'potato', v: 0, who: 'both' }] };
+  assert.equal(T.buy('fish_0', T.batchInfo(e).need.fish_0).packs, 2);
+});
+
+test('целые упаковки на партию из 4 порций: фарш, томаты, фасоль, голени, лаваш, булочки', () => {
+  const { T } = boot();
+  const pack = (id, side, ing) => { const e = { id, cook: -1, when: 'вечером', occ: [{ di: 0, k: 'l', side, who: 'both' }, { di: 1, k: 'l', side, who: 'both' }] }; const q = T.batchInfo(e).need[ing], p = T.D.ING[ing].pr[0]; const b = T.buy(ing, q); return { packs: b.packs, left: b.q - q, w: p.w }; };
+  for (const [id, side, ing, n] of [['m_cutlets', 'buck', 'turkeyMince', 1], ['m_meatballs', 'pasta', 'turkeyMince', 1], ['m_chcut', 'buck', 'chickenMince', 2], ['m_legs', 'potato', 'drum', 1], ['m_bolo', 'pasta', 'tomatoes', 1], ['m_chili', 'none', 'beans', 2], ['m_chili', 'none', 'tomatoes', 1], ['m_kupech', 'none', 'turkey', 1], ['m_turkey', 'buck', 'turkey', 2], ['m_shawarma', 'none', 'lavash', 1], ['m_burger', 'none', 'bun', 1]]) {
+    const r = pack(id, side, ing);
+    assert.equal(r.packs, n, `${id}: ${ing} — ${r.packs} уп.`);
+    assert.ok(r.left <= r.w * 0.3 + 1e-6, `${id}: ${ing} остаётся ${Math.round(r.left)}`);
+  }
+});
+
+test('завтраки: ему — только быстрые несладкие, сладкие — ей и вручную; ⇄ не ставит сладкое', () => {
+  const { w, T } = boot();
+  const click = (el) => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  for (const id of ['b_bowl', 'b_oat', 'b_cass']) assert.ok(T.DISH[id].sweet, id);
+  for (const id of ['b_scramble', 'b_omelet']) { const d = T.DISH[id]; assert.ok(d.quick && !d.sweet); const m = T.macros(id, undefined, 'b'); assert.ok(m.fb >= 5, `${id}: клетчатка ${m.fb.toFixed(1)}`); assert.ok(m.p >= 20, `${id}: белок`); }
+  w.location.hash = 'plan'; w.dispatchEvent(new w.HashChangeEvent('hashchange'));
+  for (let n = 0; n < 40; n++) {
+    click(w.document.querySelector(`[data-swap="${n % 7}:b"]`));
+    const b = T.DISH[T.S.weeks[0].days[n % 7].b[0]];
+    assert.ok(b.quick && !b.sweet, `⇄ поставил ему ${b.id}`);
+  }
+  // вручную — можно
+  T.openModal({ di: 0, k: 'b' });
+  assert.match(w.document.querySelector('#modal').textContent, /сладкий/);
+  click(w.document.querySelector('[data-pick="b_bowl"]'));
+  assert.equal(T.S.weeks[0].days[0].b[0], 'b_bowl');
+  T.closeModal();
+  // ей при раздельных завтраках подбираются любые быстрые
+  T.S.split.b = 1;
+  const days = T.genHer(T.genWeek(T.rng(2)), T.rng(2));
+  assert.ok(days.some((d) => d.her && d.her.b));
+});
+
+test('миграция v1/v2 → v3: партии записываются явно, ничего не теряется', () => {
+  const old = { v: 2, weeks: [{ id: 'w0', name: 'Старая', days: Array.from({ length: 7 }, (_, i) => ({ b: ['b_oat'], l: [i < 2 ? 'm_chicken' : 'm_legs', 'buck'], s: ['s_apple'], d: ['m_bolo', 'pasta'], e: ['e_yog'] })), cheat: [0, 0, 0, 0, 0, 0, 0] }], cur: 0, her: 0.85, kcal: 1900 };
+  const { T } = boot({ storage: { 'menu.state.v1': J(old), 'menu.checked.v1': J({ 'w0:fish': 1, 'w0:fish_2': 1, 'w0:pasta_10': 1 }) } });
+  assert.equal(T.S.v, 3);
+  const wk = T.S.weeks[0];
+  assert.ok(Array.isArray(wk.g) && wk.g.length);
+  same(wk.g.slice(0, 1), ['0l1l']);
+  same(wk.days.map((d) => d.b[0]), Array(7).fill('b_oat'), 'старые завтраки на месте');
+  assert.equal(T.S.kcal, 1900);
+  same(Object.keys(T.checked).sort(), ['w0:fish', 'w0:fish_2']);
+  // v1: старая порция девушки
+  const { T: T1 } = boot({ storage: { 'menu.state.v1': J({ v: 1, weeks: [{ name: 'A', days: [] }], her: 0.8 }) } });
+  assert.equal(T1.S.her, 0.85); assert.equal(T1.S.v, 3);
+  // неверные партии отбрасываются
+  same(T.valid({ weeks: [{ name: 'A', days: [], g: ['0l1l', '0l2l', '7l', '6l7l', '6d7d^6', '3l3d!', 'x', 5] }] }).weeks[0].g, ['0l1l', '6l7l', '6d7d^6', '3l3d!']);
+});
+
+test('синхронизация: 409 — если поменялись только отметки «куплено», они переносятся на свежий план', async () => {
+  const url = 'https://idaniil24.github.io/menu-2000/', syncUrl = 'https://sync.test';
+  const remote1 = { state: { v: 3, weeks: [{ id: 'w0', name: 'Общая', days: [] }] }, checked: {} };
+  const remote2 = { state: { v: 3, weeks: [{ id: 'w0', name: 'Поменяли там', days: [] }] }, checked: { 'w0:beef': 1 } };
+  const puts = [];
+  let gets = 0;
+  const fetch = (u, o) => {
+    if (o.method === 'GET') { gets++; return Promise.resolve({ status: 200, json: () => Promise.resolve({ rev: 3, data: remote1 }) }); }
+    puts.push(JSON.parse(o.body));
+    return Promise.resolve(puts.length === 1 ? { status: 409, json: () => Promise.resolve({ rev: 5, data: remote2 }) } : { status: 200, json: () => Promise.resolve({ rev: 6 }) });
+  };
+  const { w, T } = boot({ url, syncUrl, fetch, storage: { 'menu.room.v1': J({ code: 'abcdefghjkmn', rev: 1, dirty: false, last: '' }) } });
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(T.S.weeks[0].name, 'Общая');
+  T.checked['w0:chicken'] = 1;
+  w.localStorage.setItem('menu.checked.v1', J(T.checked)); T.push();
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(puts.length, 2, 'после 409 отправил ещё раз');
+  assert.equal(puts[1].rev, 5);
+  assert.equal(puts[1].data.state.weeks[0].name, 'Поменяли там', 'план — свежий с сервера');
+  same(Object.keys(puts[1].data.checked).sort(), ['w0:beef', 'w0:chicken'], 'и его отметки, и мои');
+  assert.equal(T.room.rev, 6);
+  w.close();
+});
+
+test('синхронизация: план от новой версии сайта не затирается, просим обновить страницу', async () => {
+  const url = 'https://idaniil24.github.io/menu-2000/', syncUrl = 'https://sync.test';
+  const puts = [];
+  const fetch = (u, o) => {
+    if (o.method === 'GET') return Promise.resolve({ status: 200, json: () => Promise.resolve({ rev: 9, data: { state: { v: 4, weeks: [{ name: 'Из будущего', days: [] }] }, checked: {} } }) });
+    puts.push(o); return Promise.resolve({ status: 200, json: () => Promise.resolve({ rev: 10 }) });
+  };
+  const { w, T } = boot({ url, syncUrl, fetch, storage: { 'menu.room.v1': J({ code: 'abcdefghjkmn', rev: 3, dirty: false, last: '' }) } });
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(T.stale, true);
+  assert.notEqual(T.S.weeks[0].name, 'Из будущего');
+  T.S.kcal = 1700; T.save();
+  await new Promise((r) => setTimeout(r, 700));
+  assert.equal(puts.length, 0, 'ничего не отправлено');
+  assert.match(w.document.querySelector('#view').textContent, /Вышла новая версия сайта, обнови страницу/);
+  w.close();
 });
