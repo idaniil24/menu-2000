@@ -420,11 +420,11 @@ window.MENU_DATA = (function () {
     // чили из остатков — на ужины Пн+Вт вместо тефтелей (готовишь в Вс 20.12), Сб и Вс — чит-мил (корпоратив),
     // Завтраки как обычно: ему творог с йогуртом, ей яйца с хлебом.
     { name: 'Неделя 2', g: ['0l1l', '0d1d', '2l3l', '2d3d', '4l4d'], cheat: [0, 0, 0, 0, 0, 1, 1], stock: STOCK2, days: HER_B(W([
-      ['b_bowl', ['m_bolo', 'pasta', 2], 's_crisp', ['m_chili', 'bread'], 'e_zef'],
+      ['b_bowl', ['m_bolo', 'pasta', 2], 's_crisp', ['m_chili', 'buck'], 'e_zef'],
       ['b_bowl', ['m_bolo', 'pasta', 2], 's_yog', ['m_chili', 'bread'], 'e_yog'],
       ['b_bowl', ['m_kupech', 'none'], 's_crisp', ['m_potbake', 'none'], 'e_yog'],
-      ['b_bowl', ['m_kupech', 'none'], 's_tvorog', ['m_potbake', 'none'], 'e_yog'],
-      ['b_bowl', ['m_turkey', 'buck'], 's_yog', ['m_turkey', 'buck'], 'e_zef'],
+      ['b_bowl', ['m_kupech', 'none'], 's_banana', ['m_potbake', 'none'], 'e_yog'],
+      ['b_bowl', ['m_turkey', 'buck'], 's_yog', ['m_turkey', 'pasta', 0], 'e_zef'],
       ['b_bowl', ['m_legs', 'mash'], 's_crisp', ['m_chili', 'bread'], 'e_zef'],
       ['b_bowl', ['m_fish', 'potato', 0], 's_yog', ['m_fish', 'mash', 0], 'e_yog']]), 'b_eggs') }
   ];

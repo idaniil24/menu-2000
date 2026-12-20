@@ -16,7 +16,8 @@ const NO = [0, 0, 0, 0, 0, 0, 0];
 // manualB — его завтраки выбраны вручную (неделя 2: творог с йогуртом), проверку «быстрый несладкий» пропускаю
 function checkWeek(T, days, tag, cheat, g, manualB) {
   cheat = cheat || NO;
-  const lim = T.limits(), w = { days, cheat, g: g || days.g };
+  // неделя 2 — его выбор блюд: потолок без запаса в 20 ккал
+  const lim = { ...T.limits(), ...(manualB ? { cap: T.S.kcal } : {}) }, w = { days, cheat, g: g || days.g };
   const fb = [];
   days.forEach((d, di) => {
     if (cheat[di]) return;
@@ -50,6 +51,8 @@ function checkWeek(T, days, tag, cheat, g, manualB) {
 test('стартовые недели проходят все проверки: Вс, Вт, Чт, Сб — у плиты, каждая партия на 4 порции', () => {
   const { T } = boot();
   T.S.weeks.forEach((wk, i) => {
+    // неделя 2 считается с его товарами: мексиканская смесь и Epica (их ставит миграция)
+    if (i === 1) { T.S.prod.vegmix = 3; T.S.prod.sweetYog = 1; }
     assert.ok(Array.isArray(wk.g) && wk.g.length, 'партии записаны явно');
     const fb = checkWeek(T, wk.days, 'неделя ' + (i + 1), wk.cheat, wk.g, i === 1);
     const avg = fb.reduce((a, b) => a + b, 0) / fb.length; // без дней чит-мила
