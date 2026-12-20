@@ -400,6 +400,10 @@ window.MENU_DATA = (function () {
   // Собраны генератором сайта (seed 11 и 5) и проверены тестами: потолок, белок, клетчатка, целые упаковки.
   // g — партии: готовишь в Вс, Вт, Чт и Сб вечером, каждая партия на 4 порции (обеды и ужины на 2 дня, в Вс — обед и ужин).
   // Тебе завтраки только быстрые несладкие.
+  // Понедельник первой недели: от него считаются даты (неделя N начинается через 7·(N−1) дней)
+  const START = '2026-12-14';
+  // Что осталось дома после недели 1 (20.12.2026), в г / мл / шт.; баночка Epica — 130 г
+  const STOCK2 = { beef: 668, turkey: 420, vegmix: 800, sweetYog: 520, tvorog: 250, beans: 800, tomatoes: 800, kefir: 3000, parmesan: 175, eggs: 10, buck: 1000 };
   const WEEKS = [
     { name: 'Неделя 1', g: ['0l1l', '0d1d', '2l3l', '2d3d', '4l5l', '4d5d', '6l6d'], days: W([
       ['b_fishtoast', ['m_chili', 'bread'], 's_apple', ['m_chcut', 'pasta', 0], 'e_yog'],
@@ -409,14 +413,16 @@ window.MENU_DATA = (function () {
       ['b_roll', ['m_potbake', 'none'], 's_crisp', ['m_cutlets', 'buck'], 'e_choc'],
       ['b_roll', ['m_potbake', 'none'], 's_banana', ['m_cutlets', 'buck'], 'e_kefir'],
       ['b_scramble', ['m_fish', 'potato', 2], 's_crisp', ['m_fish', 'mash', 2], 'e_yog']]) },
-    { name: 'Неделя 2', g: ['0l1l', '0d1d', '2l3l', '2d3d', '4l5l', '4d5d', '6l6d'], days: W([
-      ['b_toast', ['m_cutlets', 'pasta', 2], 's_crisp', ['m_meatballs', 'pasta', 3], 'e_zef'],
-      ['b_omelet', ['m_cutlets', 'potato'], 's_yog', ['m_meatballs', 'buck'], 'e_yog'],
-      ['b_toast', ['m_kupech', 'none'], 's_crisp', ['m_turkey', 'buck'], 'e_yog'],
-      ['b_omelet', ['m_kupech', 'none'], 's_banana', ['m_turkey', 'pasta', 0], 'e_yog'],
-      ['b_fishtoast', ['m_legs', 'potato'], 's_yog', ['m_chili', 'buck'], 'e_zef'],
-      ['b_fishtoast', ['m_legs', 'mash'], 's_crisp', ['m_chili', 'bread'], 'e_zef'],
-      ['b_omelet', ['m_fish', 'potato', 0], 's_yog', ['m_fish', 'mash', 0], 'e_yog']]) }
+    // Неделя 2 (21–27.12.2026) собрана из остатков недели 1: фарш, бедро индейки, мексиканская смесь,
+    // Epica, творог, фасоль, томаты, кефир, пармезан, яйца, гречка. В Вс 20.12 из всего фарша сразу чили и болоньезе.
+    { name: 'Неделя 2', g: ['0l1l', '0d', '1d^0', '2l3l', '2d3d', '4l5l', '4d5d', '6l', '6d'], stock: STOCK2, days: W([
+      ['b_omelet', ['m_chili', 'none'], 's_banana', ['m_bolo', 'pasta', 0], 'e_yog'],
+      ['b_toast', ['m_chili', 'bread'], 's_crisp', ['m_turkey', 'buck'], 'e_kefir'],
+      ['b_omelet', ['m_chcut', 'mash'], 's_apple', ['m_kupech', 'none'], 'e_yog'],
+      ['b_roll', ['m_chcut', 'potato'], 's_crisp', ['m_kupech', 'none'], 'e_kefir'],
+      ['b_toast', ['m_legs', 'mash'], 's_banana', ['m_soup', 'bread'], 'e_choc'],
+      ['b_toast', ['m_legs', 'potato'], 's_tvorog', ['m_soup', 'bread'], 'e_zef'],
+      ['b_roll', ['m_fish', 'mash', 0], 's_apple', ['m_shawarma', 'none'], 'e_choc']]) }
   ];
 
   // Готовый вес на тарелке: [что, { продукт: выход }, + граммы воды/бульона на порцию].
@@ -450,5 +456,5 @@ window.MENU_DATA = (function () {
     m_chili: [['чили', { beef: 0.7, beans: 1, tomatoes: 0.7, onion: 0.6, tpaste: 1, garlic: 1 }]]
   };
 
-  return { CATS, ING, SIDES, DISHES, WEEKS, PLATE };
+  return { CATS, ING, SIDES, DISHES, WEEKS, PLATE, START };
 })();
