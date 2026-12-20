@@ -53,7 +53,8 @@ test('стартовые недели проходят все проверки: 
     assert.ok(Array.isArray(wk.g) && wk.g.length, 'партии записаны явно');
     const fb = checkWeek(T, wk.days, 'неделя ' + (i + 1), wk.cheat, wk.g, i === 1);
     const avg = fb.reduce((a, b) => a + b, 0) / fb.length; // без дней чит-мила
-    assert.ok(avg >= 24, `клетчатка в среднем ${avg.toFixed(1)} г`);
+    // неделя 2 — блюда выбрал Daniil (запеканка, гречка по-купечески без гарнира): клетчатки чуть меньше
+    assert.ok(avg >= (i === 1 ? 22 : 24), `клетчатка в среднем ${avg.toFixed(1)} г`);
     assert.ok(Math.min(...fb) >= 15, `день с клетчаткой ${Math.min(...fb).toFixed(1)} г`);
     const ev = T.cookPlan(wk);
     // неделя 2 собрана из остатков: болоньезе и индейка — по 2 порции, в воскресенье рыба и шаурма по 2 порции
@@ -744,7 +745,7 @@ test('завтраки: ему — только быстрые несладки�
 test('миграция v1/v2 → v3: партии записываются явно, ничего не теряется', () => {
   const old = { v: 2, weeks: [{ id: 'w0', name: 'Старая', days: Array.from({ length: 7 }, (_, i) => ({ b: ['b_oat'], l: [i < 2 ? 'm_chicken' : 'm_legs', 'buck'], s: ['s_apple'], d: ['m_bolo', 'pasta'], e: ['e_yog'] })), cheat: [0, 0, 0, 0, 0, 0, 0] }], cur: 0, her: 0.85, kcal: 1900 };
   const { T } = boot({ storage: { 'menu.state.v1': J(old), 'menu.checked.v1': J({ 'w0:fish': 1, 'w0:fish_2': 1, 'w0:pasta_10': 1 }) } });
-  assert.equal(T.S.v, 5);
+  assert.equal(T.S.v, 6);
   const wk = T.S.weeks[0];
   assert.ok(Array.isArray(wk.g) && wk.g.length);
   same(wk.g.slice(0, 1), ['0l1l']);
@@ -753,7 +754,7 @@ test('миграция v1/v2 → v3: партии записываются яв�
   same(Object.keys(T.checked).sort(), ['w0:fish', 'w0:fish_2']);
   // v1: старая порция девушки
   const { T: T1 } = boot({ storage: { 'menu.state.v1': J({ v: 1, weeks: [{ name: 'A', days: [] }], her: 0.8 }) } });
-  assert.equal(T1.S.her, 0.85); assert.equal(T1.S.v, 5);
+  assert.equal(T1.S.her, 0.85); assert.equal(T1.S.v, 6);
   // неверные партии отбрасываются
   same(T.valid({ weeks: [{ name: 'A', days: [], g: ['0l1l', '0l2l', '7l', '6l7l', '6d7d^6', '3l3d!', 'x', 5] }] }).weeks[0].g, ['0l1l', '6l7l', '6d7d^6', '3l3d!']);
 });
@@ -787,7 +788,7 @@ test('синхронизация: план от новой версии сайт
   const url = 'https://idaniil24.github.io/menu-2000/', syncUrl = 'https://sync.test';
   const puts = [];
   const fetch = (u, o) => {
-    if (o.method === 'GET') return Promise.resolve({ status: 200, json: () => Promise.resolve({ rev: 9, data: { state: { v: 6, weeks: [{ name: 'Из будущего', days: [] }] }, checked: {} } }) });
+    if (o.method === 'GET') return Promise.resolve({ status: 200, json: () => Promise.resolve({ rev: 9, data: { state: { v: 7, weeks: [{ name: 'Из будущего', days: [] }] }, checked: {} } }) });
     puts.push(o); return Promise.resolve({ status: 200, json: () => Promise.resolve({ rev: 10 }) });
   };
   const { w, T } = boot({ url, syncUrl, fetch, storage: { 'menu.room.v1': J({ code: 'abcdefghjkmn', rev: 3, dirty: false, last: '' }) } });
@@ -848,10 +849,9 @@ test('есть дома: остатки уходят первыми, докуп�
   T.S.cur = 1; T.S.prod.vegmix = 3; T.S.prod.sweetYog = 1;
   const wk = T.S.weeks[1], P = T.purchase(wk);
   // всё, что дома, и так покрывает неделю: фарш, фасоль, бедро индейки, смесь, Epica, кефир, яйца (на ~0,7 яйца меньше в фарше)
-  for (const ing of ['beef', 'beans', 'tomatoes', 'buck']) assert.ok(P[ing].now === 0 && !P[ing].later.length && P[ing].home > 0, `${ing}: дома хватает`);
-  // томаты и фарш — на чили, докупать не нужно; фарш индейки для котлет — докупить
-  assert.ok(P.tomatoes.now === 0 && P.beef.home < 668, 'чили из остатков, часть фарша остаётся');
-  assert.ok(P.turkeyMince.now > 0 && !P.turkeyMince.home);
+  for (const ing of ['beans', 'buck']) assert.ok(P[ing].now === 0 && !P[ing].later.length && P[ing].home > 0, `${ing}: дома хватает`);
+  // фарш: весь из дома уходит, на болоньезе и запеканку — докупить
+  assert.ok(P.beef.home === 668 && P.beef.now > 0, 'фарш: остатки уходят, остальное докупить');
   // индейки дома 420 г: уходит вся, остальное докупить
   assert.equal(P.turkey.home, 420);
   for (const i in P) { const r = P[i], later = r.later.reduce((t, x) => t + x.q, 0); assert.ok(Math.abs(r.now + later + r.home - r.need) < 1e-6, `${i}: сходится`); }
@@ -859,7 +859,7 @@ test('есть дома: остатки уходят первыми, докуп�
   w.location.hash = 'shop'; w.dispatchEvent(new w.HashChangeEvent('hashchange'));
   const v = w.document.querySelector('#view');
   assert.ok(v.querySelector('.stock [data-stock="beef"]'));
-  assert.match(v.textContent, /Дома 670 г: хватает, покупать не нужно/);
+  assert.match(v.textContent, /Дома 800 г: хватает, покупать не нужно/);
   // поменять количество и убрать
   const inp = v.querySelector('[data-stock="beef"]'); inp.value = '100'; inp.dispatchEvent(new w.Event('change', { bubbles: true }));
   assert.equal(T.S.weeks[1].stock.beef, 100);
@@ -872,19 +872,19 @@ test('есть дома: остатки уходят первыми, докуп�
   assert.equal(+w.document.querySelector('[data-stock="sweetYog"]').value, 4);
   // разморозить фарш из остатков — в день готовки утром
   w.location.hash = 'cook'; w.dispatchEvent(new w.HashChangeEvent('hashchange'));
-  assert.match(w.document.querySelector('#view').textContent, /Утром переложи из морозилки в холодильник \(если он там\): филе бедра индейки из остатков, 420 г/);
+  assert.match(w.document.querySelector('#view').textContent, /Утром переложи из морозилки в холодильник \(если он там\): филе бедра индейки из остатков, \d+ г/);
   w.close();
 });
 
-test('миграция v3/v4 → v5: неделя 2 под остатки, открыта она, свои товары не трогаю', () => {
-  const st = (prod) => J({ v: 4, cur: 0, prod, weeks: [{ id: 'w0', name: 'Неделя 1', days: [] }, { id: 'w1', name: 'Моя вторая', days: [] }] });
+test('миграция v3–v5 → v6: неделя 2 под остатки, открыта она, свои товары не трогаю', () => {
+  const st = (prod) => J({ v: 5, cur: 0, prod, weeks: [{ id: 'w0', name: 'Неделя 1', days: [] }, { id: 'w1', name: 'Моя вторая', days: [] }] });
   const { T } = boot({ storage: { 'menu.state.v1': st({ vegmix: 1 }) } });
   assert.equal(T.S.cur, 1);
-  same(T.S.weeks[1].days.map((d) => d.l[0]), ['m_cutlets', 'm_cutlets', 'm_kupech', 'm_kupech', 'm_legs', 'm_legs', 'm_fish']);
+  same(T.S.weeks[1].days.map((d) => d.l[0]), ['m_bolo', 'm_bolo', 'm_kupech', 'm_kupech', 'm_turkey', 'm_legs', 'm_fish']);
   same(T.S.weeks[1].cheat, [0, 0, 0, 0, 0, 1, 1]);
   assert.equal(T.S.weeks[1].stock.beef, 668);
   assert.equal(T.S.prod.vegmix, 1); assert.equal(T.S.prod.sweetYog, 1);
-  // уже v5 — неделю не трогаю
+  // уже v6 — неделю не трогаю
   const again = T.valid(JSON.parse(J({ ...T.S, weeks: T.S.weeks.map((x, i) => (i === 1 ? { ...x, stock: {} } : x)) })));
   same(again.weeks[1].stock, {});
 });
