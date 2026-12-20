@@ -748,7 +748,7 @@ test('завтраки: ему — только быстрые несладки�
 test('миграция v1/v2 → v3: партии записываются явно, ничего не теряется', () => {
   const old = { v: 2, weeks: [{ id: 'w0', name: 'Старая', days: Array.from({ length: 7 }, (_, i) => ({ b: ['b_oat'], l: [i < 2 ? 'm_chicken' : 'm_legs', 'buck'], s: ['s_apple'], d: ['m_bolo', 'pasta'], e: ['e_yog'] })), cheat: [0, 0, 0, 0, 0, 0, 0] }], cur: 0, her: 0.85, kcal: 1900 };
   const { T } = boot({ storage: { 'menu.state.v1': J(old), 'menu.checked.v1': J({ 'w0:fish': 1, 'w0:fish_2': 1, 'w0:pasta_10': 1 }) } });
-  assert.equal(T.S.v, 6);
+  assert.equal(T.S.v, 7);
   const wk = T.S.weeks[0];
   assert.ok(Array.isArray(wk.g) && wk.g.length);
   same(wk.g.slice(0, 1), ['0l1l']);
@@ -757,7 +757,7 @@ test('миграция v1/v2 → v3: партии записываются яв�
   same(Object.keys(T.checked).sort(), ['w0:fish', 'w0:fish_2']);
   // v1: старая порция девушки
   const { T: T1 } = boot({ storage: { 'menu.state.v1': J({ v: 1, weeks: [{ name: 'A', days: [] }], her: 0.8 }) } });
-  assert.equal(T1.S.her, 0.85); assert.equal(T1.S.v, 6);
+  assert.equal(T1.S.her, 0.85); assert.equal(T1.S.v, 7);
   // неверные партии отбрасываются
   same(T.valid({ weeks: [{ name: 'A', days: [], g: ['0l1l', '0l2l', '7l', '6l7l', '6d7d^6', '3l3d!', 'x', 5] }] }).weeks[0].g, ['0l1l', '6l7l', '6d7d^6', '3l3d!']);
 });
@@ -791,7 +791,7 @@ test('синхронизация: план от новой версии сайт
   const url = 'https://idaniil24.github.io/menu-2000/', syncUrl = 'https://sync.test';
   const puts = [];
   const fetch = (u, o) => {
-    if (o.method === 'GET') return Promise.resolve({ status: 200, json: () => Promise.resolve({ rev: 9, data: { state: { v: 7, weeks: [{ name: 'Из будущего', days: [] }] }, checked: {} } }) });
+    if (o.method === 'GET') return Promise.resolve({ status: 200, json: () => Promise.resolve({ rev: 9, data: { state: { v: 8, weeks: [{ name: 'Из будущего', days: [] }] }, checked: {} } }) });
     puts.push(o); return Promise.resolve({ status: 200, json: () => Promise.resolve({ rev: 10 }) });
   };
   const { w, T } = boot({ url, syncUrl, fetch, storage: { 'menu.room.v1': J({ code: 'abcdefghjkmn', rev: 3, dirty: false, last: '' }) } });
@@ -879,15 +879,15 @@ test('есть дома: остатки уходят первыми, докуп�
   w.close();
 });
 
-test('миграция v3–v5 → v6: неделя 2 под остатки, открыта она, свои товары не трогаю', () => {
-  const st = (prod) => J({ v: 5, cur: 0, prod, weeks: [{ id: 'w0', name: 'Неделя 1', days: [] }, { id: 'w1', name: 'Моя вторая', days: [] }] });
+test('миграция v3–v6 → v7: неделя 2 под остатки, открыта она, свои товары не трогаю', () => {
+  const st = (prod) => J({ v: 6, cur: 0, prod, weeks: [{ id: 'w0', name: 'Неделя 1', days: [] }, { id: 'w1', name: 'Моя вторая', days: [] }] });
   const { T } = boot({ storage: { 'menu.state.v1': st({ vegmix: 1 }) } });
   assert.equal(T.S.cur, 1);
   same(T.S.weeks[1].days.map((d) => d.l[0]), ['m_bolo', 'm_bolo', 'm_kupech', 'm_kupech', 'm_turkey', 'm_legs', 'm_fish']);
   same(T.S.weeks[1].cheat, [0, 0, 0, 0, 0, 1, 1]);
   assert.equal(T.S.weeks[1].stock.beef, 668);
   assert.equal(T.S.prod.vegmix, 1); assert.equal(T.S.prod.sweetYog, 1);
-  // уже v6 — неделю не трогаю
+  // уже v7 — неделю не трогаю
   const again = T.valid(JSON.parse(J({ ...T.S, weeks: T.S.weeks.map((x, i) => (i === 1 ? { ...x, stock: {} } : x)) })));
   same(again.weeks[1].stock, {});
 });
