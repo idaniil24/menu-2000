@@ -415,15 +415,16 @@ window.MENU_DATA = (function () {
       ['b_roll', ['m_potbake', 'none'], 's_crisp', ['m_cutlets', 'buck'], 'e_choc'],
       ['b_roll', ['m_potbake', 'none'], 's_banana', ['m_cutlets', 'buck'], 'e_kefir'],
       ['b_scramble', ['m_fish', 'potato', 2], 's_crisp', ['m_fish', 'mash', 2], 'e_yog']]) },
-    // Неделя 2 (21–27.12.2026) — исходная, меняются только обеды и ужины под остатки недели 1:
+    // Неделя 2 (21–27.12.2026) — исходная, меняются только обеды и ужины под остатки недели 1 и по просьбе Daniil 20.12:
+    // Пн–Вт обеды — болоньезе, Ср–Чт ужины — картофельная запеканка, Пт — индейка с овощами;
     // чили из остатков — на ужины Пн+Вт вместо тефтелей (готовишь в Вс 20.12), Сб и Вс — чит-мил (корпоратив),
-    // в Пт голени на обед и ужин. Завтраки как обычно: ему творог с йогуртом, ей яйца с хлебом.
+    // Завтраки как обычно: ему творог с йогуртом, ей яйца с хлебом.
     { name: 'Неделя 2', g: ['0l1l', '0d1d', '2l3l', '2d3d', '4l4d'], cheat: [0, 0, 0, 0, 0, 1, 1], stock: STOCK2, days: HER_B(W([
-      ['b_bowl', ['m_cutlets', 'pasta', 2], 's_crisp', ['m_chili', 'buck'], 'e_zef'],
-      ['b_bowl', ['m_cutlets', 'potato'], 's_yog', ['m_chili', 'bread'], 'e_yog'],
-      ['b_bowl', ['m_kupech', 'none'], 's_crisp', ['m_turkey', 'buck'], 'e_yog'],
-      ['b_bowl', ['m_kupech', 'none'], 's_banana', ['m_turkey', 'pasta', 0], 'e_yog'],
-      ['b_bowl', ['m_legs', 'buck'], 's_yog', ['m_legs', 'mash'], 'e_zef'],
+      ['b_bowl', ['m_bolo', 'pasta', 2], 's_crisp', ['m_chili', 'bread'], 'e_zef'],
+      ['b_bowl', ['m_bolo', 'pasta', 2], 's_yog', ['m_chili', 'bread'], 'e_yog'],
+      ['b_bowl', ['m_kupech', 'none'], 's_crisp', ['m_potbake', 'none'], 'e_yog'],
+      ['b_bowl', ['m_kupech', 'none'], 's_tvorog', ['m_potbake', 'none'], 'e_yog'],
+      ['b_bowl', ['m_turkey', 'buck'], 's_yog', ['m_turkey', 'buck'], 'e_zef'],
       ['b_bowl', ['m_legs', 'mash'], 's_crisp', ['m_chili', 'bread'], 'e_zef'],
       ['b_bowl', ['m_fish', 'potato', 0], 's_yog', ['m_fish', 'mash', 0], 'e_yog']]), 'b_eggs') }
   ];
