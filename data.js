@@ -415,12 +415,13 @@ window.MENU_DATA = (function () {
       ['b_scramble', ['m_fish', 'potato', 2], 's_crisp', ['m_fish', 'mash', 2], 'e_yog']]) },
     // Неделя 2 (21–27.12.2026) собрана из остатков недели 1: фарш, бедро индейки, мексиканская смесь,
     // Epica, творог, фасоль, томаты, кефир, пармезан, яйца, гречка. В Вс 20.12 из всего фарша сразу чили и болоньезе.
-    { name: 'Неделя 2', g: ['0l1l', '0d', '1d^0', '2l3l', '2d3d', '4l5l', '4d5d', '6l', '6d'], stock: STOCK2, days: W([
+    // Сб 26.12 и Вс 27.12 — чит-мил (корпоратив): в пятницу голени на обед и ужин, готовишь в четверг.
+    { name: 'Неделя 2', g: ['0l1l', '0d', '1d^0', '2l3l', '2d3d', '4l4d'], cheat: [0, 0, 0, 0, 0, 1, 1], stock: STOCK2, days: W([
       ['b_omelet', ['m_chili', 'none'], 's_banana', ['m_bolo', 'pasta', 0], 'e_yog'],
       ['b_toast', ['m_chili', 'bread'], 's_crisp', ['m_turkey', 'buck'], 'e_kefir'],
       ['b_omelet', ['m_chcut', 'mash'], 's_apple', ['m_kupech', 'none'], 'e_yog'],
-      ['b_roll', ['m_chcut', 'potato'], 's_crisp', ['m_kupech', 'none'], 'e_kefir'],
-      ['b_toast', ['m_legs', 'mash'], 's_banana', ['m_soup', 'bread'], 'e_choc'],
+      ['b_roll', ['m_chcut', 'potato'], 's_tvorog', ['m_kupech', 'none'], 'e_kefir'],
+      ['b_toast', ['m_legs', 'mash'], 's_banana', ['m_legs', 'buck'], 'e_choc'],
       ['b_toast', ['m_legs', 'potato'], 's_tvorog', ['m_soup', 'bread'], 'e_zef'],
       ['b_roll', ['m_fish', 'mash', 0], 's_apple', ['m_shawarma', 'none'], 'e_choc']]) }
   ];

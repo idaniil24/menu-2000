@@ -51,7 +51,7 @@ test('стартовые недели проходят все проверки: 
   T.S.weeks.forEach((wk, i) => {
     assert.ok(Array.isArray(wk.g) && wk.g.length, 'партии записаны явно');
     const fb = checkWeek(T, wk.days, 'неделя ' + (i + 1), wk.cheat, wk.g);
-    const avg = fb.reduce((a, b) => a + b, 0) / 7;
+    const avg = fb.reduce((a, b) => a + b, 0) / fb.length; // без дней чит-мила
     assert.ok(avg >= 24, `клетчатка в среднем ${avg.toFixed(1)} г`);
     assert.ok(Math.min(...fb) >= 15, `день с клетчаткой ${Math.min(...fb).toFixed(1)} г`);
     const ev = T.cookPlan(wk);
@@ -119,10 +119,10 @@ test('гарниры и свежее не теряются: покупки = с�
     for (const k of ALL(T)) T.S.two[k] = two;
     T.S.weeks.forEach((wk) => {
       const direct = {};
-      wk.days.forEach((d) => { for (const k of ALL(T)) for (const l of T.rawLines(d[k][0], d[k][1], d[k][2])) direct[l.ing] = (direct[l.ing] || 0) + T.both(l, !!T.S.two[k]); });
+      wk.days.forEach((d, di) => { if (wk.cheat && wk.cheat[di]) return; for (const k of ALL(T)) for (const l of T.rawLines(d[k][0], d[k][1], d[k][2])) direct[l.ing] = (direct[l.ing] || 0) + T.both(l, !!T.S.two[k]); });
       const shop = T.shopping(wk), ev = {};
       for (const e of T.cookPlan(wk)) { const b = T.batchInfo(e); for (const i in b.need) ev[i] = (ev[i] || 0) + b.need[i]; }
-      wk.days.forEach((d) => { for (const k of ALL(T)) if (T.DISH[d[k][0]].quick) for (const l of T.rawLines(d[k][0], d[k][1], d[k][2])) ev[l.ing] = (ev[l.ing] || 0) + T.both(l, !!T.S.two[k]); });
+      wk.days.forEach((d, di) => { if (wk.cheat && wk.cheat[di]) return; for (const k of ALL(T)) if (T.DISH[d[k][0]].quick) for (const l of T.rawLines(d[k][0], d[k][1], d[k][2])) ev[l.ing] = (ev[l.ing] || 0) + T.both(l, !!T.S.two[k]); });
       for (const i in direct) {
         if (direct[i] === 0) continue;
         assert.ok(Math.abs(shop[i] - direct[i]) < 1e-6, `${i}: в покупках ${shop[i]}, в приёмах ${direct[i]}`);
@@ -634,7 +634,7 @@ test('стык недель: воскресенье на 4 порции вмес
   const click = (el) => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   const [W0, W1] = T.S.weeks;
   W0.days[6].l = ['m_cutlets', 'buck']; W0.days[6].d = ['m_cutlets', 'mash'];
-  const direct = () => { const t = {}; for (const wk of [W0, W1]) wk.days.forEach((d) => { for (const k of ALL(T)) for (const l of T.rawLines(d[k][0], d[k][1], d[k][2])) t[l.ing] = (t[l.ing] || 0) + T.both(l, true); }); return t; };
+  const direct = () => { const t = {}; for (const wk of [W0, W1]) wk.days.forEach((d, di) => { if (wk.cheat && wk.cheat[di]) return; for (const k of ALL(T)) for (const l of T.rawLines(d[k][0], d[k][1], d[k][2])) t[l.ing] = (t[l.ing] || 0) + T.both(l, true); }); return t; };
   const sumShop = () => { const t = {}; for (const wk of [W0, W1]) { const s = T.shopping(wk); for (const i in s) t[i] = (t[i] || 0) + s[i]; } return t; };
   w.location.hash = 'cook'; w.dispatchEvent(new w.HashChangeEvent('hashchange'));
   const btn = [...w.document.querySelectorAll('[data-shape]')].find((b) => b.dataset.shape === '0:6:l:ll');
@@ -878,6 +878,7 @@ test('миграция v3 → v4: неделя 2 из остатков, откр
   const { T } = boot({ storage: { 'menu.state.v1': st({ vegmix: 1 }) } });
   assert.equal(T.S.cur, 1);
   same(T.S.weeks[1].days.map((d) => d.l[0]), ['m_chili', 'm_chili', 'm_chcut', 'm_chcut', 'm_legs', 'm_legs', 'm_fish']);
+  same(T.S.weeks[1].cheat, [0, 0, 0, 0, 0, 1, 1]);
   assert.equal(T.S.weeks[1].stock.beef, 668);
   assert.equal(T.S.prod.vegmix, 1); assert.equal(T.S.prod.sweetYog, 1);
   // уже v4 — неделю не трогаю

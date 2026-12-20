@@ -67,7 +67,7 @@
   const ID_RE = /^[a-z0-9]{1,12}$/;
   const newId = () => (Math.random().toString(36).slice(2) + '00000000').slice(0, 8);
   function defaults() {
-    return { v: MY_VERSION, weeks: D.WEEKS.map((w, i) => ({ id: 'w' + i, name: w.name, start: addDays(D.START, 7 * i), days: clone(w.days), cheat: [0, 0, 0, 0, 0, 0, 0], g: w.g ? w.g.slice() : null, stock: w.stock ? { ...w.stock } : {} })), cur: 0, her: HER0, two: { b: 1, l: 1, s: 1, d: 1, e: 1 }, split: { b: 0, e: 0 }, kcal: 2000, prod: {}, where: {}, busy: [0, 0, 0, 0, 0, 0, 0], ban: {} };
+    return { v: MY_VERSION, weeks: D.WEEKS.map((w, i) => ({ id: 'w' + i, name: w.name, start: addDays(D.START, 7 * i), days: clone(w.days), cheat: w.cheat ? w.cheat.slice() : [0, 0, 0, 0, 0, 0, 0], g: w.g ? w.g.slice() : null, stock: w.stock ? { ...w.stock } : {} })), cur: 0, her: HER0, two: { b: 1, l: 1, s: 1, d: 1, e: 1 }, split: { b: 0, e: 0 }, kcal: 2000, prod: {}, where: {}, busy: [0, 0, 0, 0, 0, 0, 0], ban: {} };
   }
   const ALIAS = { e_apple: 'e_zef' }; // убранные блюда → чем заменить в сохранённых неделях
   function slotVal(v, k, fallback) {
@@ -109,7 +109,7 @@
     // v4: неделя 2 пересобрана из остатков недели 1 (20.12.2026) — подставляю её один раз
     if ((st.v | 0) < 4 && out.weeks[1] && D.WEEKS[1]) {
       const n = D.WEEKS[1], x = out.weeks[1];
-      x.days = clone(n.days); x.g = n.g.slice(); x.cheat = [0, 0, 0, 0, 0, 0, 0]; x.stock = { ...n.stock }; x.start = addDays(D.START, 7);
+      x.days = clone(n.days); x.g = n.g.slice(); x.cheat = (n.cheat || [0, 0, 0, 0, 0, 0, 0]).slice(); x.stock = { ...n.stock }; x.start = addDays(D.START, 7);
       mig = true;
     }
     out.cur = mig ? 1 : Math.min(Math.max(0, st.cur | 0), out.weeks.length - 1);
