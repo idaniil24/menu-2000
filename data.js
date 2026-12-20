@@ -418,15 +418,15 @@ window.MENU_DATA = (function () {
     // Неделя 2 (21–27.12.2026) — исходная, меняются только обеды и ужины под остатки недели 1 и по просьбе Daniil 20.12:
     // Пн–Вт обеды — болоньезе, Ср–Чт ужины — картофельная запеканка, Пт — индейка с овощами;
     // чили из остатков — на ужины Пн+Вт вместо тефтелей (готовишь в Вс 20.12), Сб и Вс — чит-мил (корпоратив),
-    // Завтраки как обычно: ему творог с йогуртом, ей яйца с хлебом.
+    // Перекус везде — кефир с фруктом (просьба Daniil 20.12). Завтраки как обычно: ему творог с йогуртом, ей яйца с хлебом.
     { name: 'Неделя 2', g: ['0l1l', '0d1d', '2l3l', '2d3d', '4l4d'], cheat: [0, 0, 0, 0, 0, 1, 1], stock: STOCK2, days: HER_B(W([
-      ['b_bowl', ['m_bolo', 'pasta', 2], 's_crisp', ['m_chili', 'buck'], 'e_zef'],
-      ['b_bowl', ['m_bolo', 'pasta', 2], 's_yog', ['m_chili', 'bread'], 'e_yog'],
-      ['b_bowl', ['m_kupech', 'none'], 's_crisp', ['m_potbake', 'none'], 'e_yog'],
-      ['b_bowl', ['m_kupech', 'none'], 's_banana', ['m_potbake', 'none'], 'e_yog'],
-      ['b_bowl', ['m_turkey', 'buck'], 's_yog', ['m_turkey', 'pasta', 0], 'e_zef'],
-      ['b_bowl', ['m_legs', 'mash'], 's_crisp', ['m_chili', 'bread'], 'e_zef'],
-      ['b_bowl', ['m_fish', 'potato', 0], 's_yog', ['m_fish', 'mash', 0], 'e_yog']]), 'b_eggs') }
+      ['b_bowl', ['m_bolo', 'pasta', 2], 's_apple', ['m_chili', 'buck'], 'e_zef'],
+      ['b_bowl', ['m_bolo', 'pasta', 2], 's_apple', ['m_chili', 'bread'], 'e_yog'],
+      ['b_bowl', ['m_kupech', 'none'], 's_apple', ['m_potbake', 'none'], 'e_yog'],
+      ['b_bowl', ['m_kupech', 'none'], 's_apple', ['m_potbake', 'none'], 'e_yog'],
+      ['b_bowl', ['m_turkey', 'buck'], 's_apple', ['m_turkey', 'pasta', 0], 'e_zef'],
+      ['b_bowl', ['m_legs', 'mash'], 's_apple', ['m_chili', 'bread'], 'e_zef'],
+      ['b_bowl', ['m_fish', 'potato', 0], 's_apple', ['m_fish', 'mash', 0], 'e_yog']]), 'b_eggs') }
   ];
 
   // Готовый вес на тарелке: [что, { продукт: выход }, + граммы воды/бульона на порцию].
