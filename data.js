@@ -396,6 +396,8 @@ window.MENU_DATA = (function () {
   ];
 
   // Стартовые недели: [завтрак, обед, перекус, ужин, вечер]; обед/ужин — [блюдо, гарнир, вариант рыбы или макарон]
+  // её завтрак отдельно (виден, если в «Правилах» включено «Ей своё блюдо: завтрак»)
+  const HER_B = (days, id) => days.map((d) => ({ ...d, her: { b: [id] } }));
   const W = (rows) => rows.map(r => ({ b: [r[0]], l: r[1], s: [r[2]], d: r[3], e: [r[4]] }));
   // Собраны генератором сайта (seed 11 и 5) и проверены тестами: потолок, белок, клетчатка, целые упаковки.
   // g — партии: готовишь в Вс, Вт, Чт и Сб вечером, каждая партия на 4 порции (обеды и ужины на 2 дня, в Вс — обед и ужин).
@@ -413,17 +415,17 @@ window.MENU_DATA = (function () {
       ['b_roll', ['m_potbake', 'none'], 's_crisp', ['m_cutlets', 'buck'], 'e_choc'],
       ['b_roll', ['m_potbake', 'none'], 's_banana', ['m_cutlets', 'buck'], 'e_kefir'],
       ['b_scramble', ['m_fish', 'potato', 2], 's_crisp', ['m_fish', 'mash', 2], 'e_yog']]) },
-    // Неделя 2 (21–27.12.2026) собрана из остатков недели 1: фарш, бедро индейки, мексиканская смесь,
-    // Epica, творог, фасоль, томаты, кефир, пармезан, яйца, гречка. В Вс 20.12 из всего фарша сразу чили и болоньезе, индейка из остатков — в Чт.
-    // Сб 26.12 и Вс 27.12 — чит-мил (корпоратив): в пятницу голени на обед и ужин, готовишь в четверг.
-    { name: 'Неделя 2', g: ['0l1l', '0d', '1d2d!', '2l3l', '3d!', '4l4d'], cheat: [0, 0, 0, 0, 0, 1, 1], stock: STOCK2, days: W([
-      ['b_omelet', ['m_chili', 'none'], 's_banana', ['m_bolo', 'pasta', 0], 'e_yog'],
-      ['b_toast', ['m_chili', 'bread'], 's_crisp', ['m_kupech', 'none'], 'e_kefir'],
-      ['b_omelet', ['m_chcut', 'mash'], 's_apple', ['m_kupech', 'none'], 'e_yog'],
-      ['b_roll', ['m_chcut', 'potato'], 's_tvorog', ['m_turkey', 'buck'], 'e_kefir'],
-      ['b_toast', ['m_legs', 'mash'], 's_banana', ['m_legs', 'buck'], 'e_choc'],
-      ['b_toast', ['m_legs', 'potato'], 's_tvorog', ['m_soup', 'bread'], 'e_zef'],
-      ['b_roll', ['m_fish', 'mash', 0], 's_apple', ['m_shawarma', 'none'], 'e_choc']]) }
+    // Неделя 2 (21–27.12.2026) — исходная, меняются только обеды и ужины под остатки недели 1:
+    // чили из остатков — на ужины Пн+Вт вместо тефтелей (готовишь в Вс 20.12), Сб и Вс — чит-мил (корпоратив),
+    // в Пт голени на обед и ужин. Завтраки как обычно: ему творог с йогуртом, ей яйца с хлебом.
+    { name: 'Неделя 2', g: ['0l1l', '0d1d', '2l3l', '2d3d', '4l4d'], cheat: [0, 0, 0, 0, 0, 1, 1], stock: STOCK2, days: HER_B(W([
+      ['b_bowl', ['m_cutlets', 'pasta', 2], 's_crisp', ['m_chili', 'buck'], 'e_zef'],
+      ['b_bowl', ['m_cutlets', 'potato'], 's_yog', ['m_chili', 'bread'], 'e_yog'],
+      ['b_bowl', ['m_kupech', 'none'], 's_crisp', ['m_turkey', 'buck'], 'e_yog'],
+      ['b_bowl', ['m_kupech', 'none'], 's_banana', ['m_turkey', 'pasta', 0], 'e_yog'],
+      ['b_bowl', ['m_legs', 'buck'], 's_yog', ['m_legs', 'mash'], 'e_zef'],
+      ['b_bowl', ['m_legs', 'mash'], 's_crisp', ['m_chili', 'bread'], 'e_zef'],
+      ['b_bowl', ['m_fish', 'potato', 0], 's_yog', ['m_fish', 'mash', 0], 'e_yog']]), 'b_eggs') }
   ];
 
   // Готовый вес на тарелке: [что, { продукт: выход }, + граммы воды/бульона на порцию].
