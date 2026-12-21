@@ -53,6 +53,8 @@ test('3-дневная партия и гарнир на 2 дня: закупк�
       direct[l.ing] = (direct[l.ing] || 0) + T.C.portion(l, e.who);
     }
   });
+  // «Свежие овощи к блюду» с выбранной черри покупаются одной строкой с черри
+  if (direct.freshVeg && T.C.prodOf('freshVeg').t === T.C.prodOf('cherry').t) { direct.cherry = (direct.cherry || 0) + direct.freshVeg; delete direct.freshVeg; }
   const shop = T.shopping(wk);
   for (const ing in direct) {
     assert.ok(Math.abs(shop[ing] - direct[ing]) < 1e-6, `Покупки расходятся по ${ing}`);
@@ -369,4 +371,92 @@ test('мелочи: «both» = тебе + ей, «Нет в наличии» н�
   assert.ok(Math.abs(T.macros('m_vici', 'buck', 'l', 'both').k - (me + her)) < 0.5);
   const info = T.P_MOD.suggestOutOfStock(T.S.weeks[2], 'fish_8');
   assert.ok(!info.prAlts.some((x) => x.idx === 8), 'горбуши нет в заменах горбуши');
+});
+
+test('воскресенье 27.12: на «Сегодня» видна готовка и заказ на Неделю 3', () => {
+  const { w, T } = boot({ today: '2026-12-27' });
+  T.setTab('today');
+  const txt = w.document.querySelector('#view').textContent;
+  assert.match(txt, /Вечером — готовка на «Неделя 3»/);
+  assert.match(txt, /Котлеты из индейки/);
+  w.document.querySelector('[data-gonext="shop"]').click();
+  assert.equal(T.S.cur, 2, 'кнопка открывает Неделю 3');
+  const after = boot({ today: '2027-01-04' });
+  assert.equal(after.T.S.cur, 2, 'после последней недели открыта последняя, а не Неделя 2');
+  after.T.setTab('today');
+  assert.match(after.w.document.querySelector('#view').textContent, /неделя уже закончилась/i);
+});
+
+test('зал/чит не переписывает гарниры и прошлые недели', () => {
+  const { w, T } = boot({ today: '2026-12-27' });
+  const snap = () => T.S.weeks.map((wk) => JSON.stringify(wk.days));
+  const b = snap();
+  T.relayout(T.S.weeks[2]);
+  assert.equal(snap()[2], b[2], 'relayout без изменений ничего не меняет (картошка 3-го дня на месте)');
+  T.S.cur = 2; T.setTab('week'); T.setWeekSub('plan'); T.render();
+  w.document.querySelector('[data-busyday="3"]').click();
+  const a = snap();
+  assert.equal(a[0], b[0], 'Неделя 1 не тронута');
+  // зал в среду (штатный вечер готовки) — не больше 4 вечеров у плиты
+  T.S.busy = [0, 0, 1, 0, 0, 0, 0];
+  const w3 = JSON.parse(b[2]);
+  T.S.weeks[2].days = w3; T.relayout(T.S.weeks[2]);
+  assert.ok(T.P_MOD.evenings(T.cookPlan(T.S.weeks[2])) <= 4, 'вечеров у плиты: ' + T.P_MOD.evenings(T.cookPlan(T.S.weeks[2])));
+  T.S.busy = [0, 0, 0, 0, 0, 0, 0];
+});
+
+test('«Нет в наличии» у рыбы, выбранной по умолчанию, меняет товар в закупке', () => {
+  const { w, T } = boot({ today: '2026-12-27' });
+  const wk = T.S.weeks[2];
+  T.S.cur = 2;
+  wk.days[3].d = ['m_fish', 'mash'];
+  const from = T.C.varIdx('fish');
+  T.openModal({ kind: 'oos', ing: 'fish_' + from });
+  const btn = [...w.document.querySelectorAll('[data-oosprod]')].find((x) => x.dataset.oosprod === 'fish:2' && from !== 2) || w.document.querySelector('[data-oosprod]');
+  const to = +btn.dataset.oosprod.split(':')[1];
+  btn.click();
+  const P = T.purchase(wk);
+  assert.ok(P['fish_' + to], 'новая рыба в закупке');
+  assert.equal(wk.days[3].d[2], to);
+});
+
+test('синхронизация: правки с двух телефонов сохраняются в любом порядке, выбранная неделя своя', async () => {
+  for (const order of ['AB', 'BA']) {
+    const srv = { rev: 1, data: null };
+    const fetch = async (url, o) => {
+      if (o.method === 'PUT') {
+        const b = JSON.parse(o.body);
+        if (b.rev !== srv.rev) return { status: 409, json: async () => ({ rev: srv.rev, data: srv.data }) };
+        srv.rev++; srv.data = b.data; return { status: 200, json: async () => ({ rev: srv.rev }) };
+      }
+      return { status: 200, json: async () => ({ rev: srv.rev, data: srv.data }) };
+    };
+    const seed = boot();
+    srv.data = { state: JSON.parse(JSON.stringify(seed.T.S)), checked: {} };
+    const opt = { url: 'https://idaniil24.github.io/menu-2000/', syncUrl: 'https://sync.example', fetch, storage: { 'menu.room.v1': JSON.stringify({ code: 'abcdefgh2345', rev: 0, dirty: false, last: '' }) } };
+    const A = boot(opt), B = boot(opt);
+    await A.T.pull(); await B.T.pull();
+    const wid = A.T.S.weeks[2].id;
+    A.T.checked = { [wid + ':fish_8']: 1 }; A.T.ST.saveChecked();
+    B.T.S.weeks[2].cheat[4] = 1; B.T.relayout(B.T.S.weeks[2]); B.T.S.cur = 0; B.T.save();
+    const first = order === 'AB' ? A : B, second = order === 'AB' ? B : A;
+    await first.T.push(); await second.T.push();
+    if (second.T.room.dirty) await second.T.push();
+    assert.equal(srv.data.state.weeks[2].cheat[4], 1, order + ': чит сохранился');
+    assert.equal(srv.data.checked[wid + ':fish_8'], 1, order + ': галочка сохранилась');
+    A.T.S.cur = 2; await A.T.pull();
+    assert.equal(A.T.S.cur, 2, order + ': чужое листание недель не перекидывает');
+  }
+});
+
+test('субботняя партия на 2 обеда при готовой следующей неделе меняет у неё только обед понедельника', () => {
+  const { T } = boot({ today: '2026-12-27' });
+  const d = T.genWeek(T.rng(5), [0, 0, 0, 0, 0, 0, 0], { prev: T.S.weeks[2] });
+  T.S.weeks.push({ id: 'w4', name: 'Неделя 4', start: '2027-01-04', days: d, cheat: [0, 0, 0, 0, 0, 0, 0], g: d.g, stock: {} });
+  const W3 = T.S.weeks[2], W4 = T.S.weeks[3];
+  const b3 = W3.days[6].d[0], b4 = JSON.stringify(W4.days.map((x, i) => (i ? [x.l[0], x.d[0]] : [x.d[0]])));
+  assert.ok(T.reshape(W3, { di: 6, k: 'l' }, 'll'));
+  assert.equal(W3.days[6].d[0], b3, 'ужин субботы остался тем же блюдом');
+  assert.equal(JSON.stringify(W4.days.map((x, i) => (i ? [x.l[0], x.d[0]] : [x.d[0]]))), b4, 'остальные дни Недели 4 не тронуты');
+  assert.ok(!T.cookPlan(W4).some((e) => e.cook === 0 && e.occ.some((o) => o.di <= 2 && o.k === 'l')), 'котлеты Пн–Ср по-прежнему готовятся в Вс');
 });

@@ -146,6 +146,7 @@ window.MENU_PLAN = (function () {
 
     function cookPlan(w) {
       const ev = mainEvents(w), open = {};
+      const mainEves = new Set(ev.filter((e) => e.when !== 'утром').map((e) => e.cook));
       w.days.forEach((day, di) => {
         if (cheatOf(w, di)) return;
         for (const k of ['b', 's', 'e']) for (const x of C.eaters(day, k)) {
@@ -154,8 +155,14 @@ window.MENU_PLAN = (function () {
           const occ = { di, k, side: x.side, v: x.v, who: x.who }, cur = open[x.id];
           if (cur && di - cur.cook <= d.keeps && cur.occ.length < capOf(d)) { cur.occ.push(occ); continue; }
           // Вечер накануне занят (зал/чит) — готовим ещё на день раньше, если позволяет срок хранения
+          // Готовим вечером накануне; если в пределах срока хранения есть вечер, когда и так готовишь основное, — в него (меньше вечеров у плиты).
+          // Занятый (зал/чит) вечер обходим, если есть свободный раньше.
           let ck = di - 1;
-          if (offEve(w, ck)) for (let c = di - 2; c >= DELIV && di - c <= d.keeps; c--) if (!offEve(w, c)) { ck = c; break; }
+          const win = [];
+          for (let c = di - 1; c >= DELIV && di - c <= Math.max(1, d.keeps); c--) win.push(c);
+          const same = win.find((c) => mainEves.has(c) && !offEve(w, c));
+          if (same != null) ck = same;
+          else if (offEve(w, ck)) { const f = win.find((c) => !offEve(w, c)); if (f != null) ck = f; }
           ev.push(open[x.id] = { id: x.id, cook: ck, when: 'вечером', occ: [occ] });
         }
       });
@@ -191,9 +198,14 @@ window.MENU_PLAN = (function () {
       return { me, her, n: me + her, need, prep, fresh, sides, sidesNow, sidesDay3, last: Math.max(...e.occ.map((o) => o.di)) };
     }
 
+    // «Свежие овощи к блюду» с выбранным товаром, который уже есть отдельной строкой (черри), покупаем одной строкой: упаковки не округляются дважды
+    function freshTwin() {
+      const t = C.prodOf('freshVeg').t;
+      return Object.keys(D.ING).find((k) => k !== 'freshVeg' && !D.ING[k].hideQty && C.prodOf(k).t === t) || null;
+    }
     function uses(w) {
-      const u = {};
-      const add = (ing, day, q, id, eve) => { if (q > 0) (u[ing] = u[ing] || []).push({ day, q, id, eve }); };
+      const u = {}, twin = D.ING.freshVeg ? freshTwin() : null;
+      const add = (ing0, day, q, id, eve) => { const ing = ing0 === 'freshVeg' && twin ? twin : ing0; if (q > 0) (u[ing] = u[ing] || []).push({ day, q, id, eve }); };
       for (const e of cookPlan(w)) {
         const is3Day = e.occ.length === 3 && DISH[e.id].t === 'm';
         e.occ.forEach((o, idx) => {
@@ -220,7 +232,11 @@ window.MENU_PLAN = (function () {
       for (const ing in u) need[ing] = u[ing].reduce((t, x) => t + x.q, 0);
       return need;
     }
-    const purchase = (w) => C.purchaseFromUses(w, uses(w));
+    const purchase = (w) => {
+      const tw = D.ING.freshVeg ? freshTwin() : null;
+      const ww = tw && w.stock && w.stock.freshVeg ? { ...w, stock: { ...w.stock, [tw]: (w.stock[tw] || 0) + w.stock.freshVeg } } : w;
+      return C.purchaseFromUses(ww, uses(w));
+    };
     function shopTotal(w) {
       const P = purchase(w);
       let t = 0;
@@ -394,9 +410,10 @@ window.MENU_PLAN = (function () {
           acc.push({ t: 'P3', s: i, gs: [{ sl: [L(i), L(i + 1), L(i + 2)], c: i - 1 }, { sl: [Dn(i), Dn(i + 1), Dn(i + 2)], c: i - 1 }] });
           rec(i + 3, acc); acc.pop();
         }
-        // 2-дневная партия (4 порции)
-        if (i + 1 < 6 && !skipD(i + 1) && free(i - 1)) {
-          acc.push({ t: 'P2', s: i, gs: [{ sl: [L(i), L(i + 1)], c: i - 1 }, { sl: [Dn(i), Dn(i + 1)], c: i - 1 }] });
+        // 2-дневная партия (4 порции); если вечер накануне занят — за 2 дня (подходит ли по сроку, решает cookAt)
+        const c2 = free(i - 1) ? i - 1 : free(i - 2) ? i - 2 : null;
+        if (i + 1 < 6 && !skipD(i + 1) && c2 != null) {
+          acc.push({ t: 'P2', s: i, gs: [{ sl: [L(i), L(i + 1)], c: c2 }, { sl: [Dn(i), Dn(i + 1)], c: c2 }] });
           rec(i + 2, acc); acc.pop();
         }
         // 1 день (обед + ужин) — никогда не ставим на утро; если вечер занят, оставляем ближайший вечер накануне
@@ -420,7 +437,7 @@ window.MENU_PLAN = (function () {
         for (const g of b.gs) {
           const a = g.sl[0];
           if (g.c === 'same') { if (a.k === 'd') eves.add(a.di); else c += 3.0 + (a.di < 5 ? 1.5 : 0); }
-          else { eves.add(g.c); if (g.c === a.di - 2) c += 0.4; }
+          else { eves.add(g.c); c += 0.4 * Math.max(0, a.di - 1 - g.c); } // чем раньше готовка, тем дороже
           if (old && old.has(g.sl.map((o) => slotKey(o.di, o.k)).join(''))) c -= 1.2;
         }
       }
@@ -453,7 +470,7 @@ window.MENU_PLAN = (function () {
       const exact = new Map(live.filter((sl) => gs.some((g) => slKeys(g.sl) === slKeys(sl))).map((sl) => [slKeys(sl), w.days[sl[0].di][sl[0].k].slice()]));
       const queue = live.filter((sl) => !exact.has(slKeys(sl))).sort((x, y) => slSort(x[0], y[0])).map((sl) => w.days[sl[0].di][sl[0].k].slice());
       const ok = (id, g) => { const d = DISH[id], ck = cookAt(d, g.sl, g.c); return !!ck && !(ck.when !== 'утром' && offEve(w, ck.cook) && !d.lazy); };
-      const used = [], out = [], assign = [];
+      const used = [], out = [], assign = [], changed = [];
       for (const g of gs) {
         let dv = exact.get(slKeys(g.sl));
         if (dv && !ok(dv[0], g)) { queue.unshift(dv); dv = null; }
@@ -478,11 +495,16 @@ window.MENU_PLAN = (function () {
           }
           used.push(a[1][0]);
         }
-        g.sl.forEach((o) => putSlot(w, o, a[1]));
+        // Блюдо в слоте не поменялось — оставляем его гарнир и вариант как были (в т.ч. свежий гарнир 3-го дня)
+        g.sl.forEach((o) => {
+          const cur = slotAt(w, o);
+          if (cur && cur[0] === a[1][0]) return;
+          putSlot(w, o, a[1]); changed.push(o);
+        });
         out.push(grpStr(g.sl, normC(DISH[a[1][0]], g.sl, g.c)));
       }
       w.g = keep.concat(out);
-      fitSides(w, gs.flatMap((g) => g.sl));
+      fitSides(w, changed);
       return true;
     }
 
@@ -534,14 +556,34 @@ window.MENU_PLAN = (function () {
         if (p && dv && !fits(grp, dv) && fits([o], dv)) grp = [o];
         if (grp.length > 1) used.add(p);
         if (fits(grp, dv)) moved.shift();
+        else if (grp.length === 1 && slotAt(w, o)[0] === id && fits([o], slotAt(w, o))) dv = slotAt(w, o).slice(); // осиротевший слот остаётся с тем же блюдом
         else { const pk = pickFor(w, grp, { excl: excl.concat(moved.map((m) => m[0])) }); dv = pk ? [pk.id] : slotAt(w, o).slice(); }
         excl.push(dv[0]);
         grp.forEach((x) => putSlot(w, x, dv));
         add(grp, dv[0]);
       }
       fitSides(w, tg.concat(orph));
-      if ((isCross || wasCross) && nx) relayout(nx);
+      if (wasCross && nx) relayout(nx);
+      else if (isCross && nx) dropCarry(nx);
       return true;
+    }
+
+    // Слоты понедельника, которые забрала партия прошлой недели, убираем из партий этой недели; остальные блюда не трогаем
+    function dropCarry(w) {
+      if (!Array.isArray(w.g)) w.g = mainGroups(w);
+      const carry = carryIn(w), out = [];
+      for (const g of w.g) {
+        const P = parseGrp(g);
+        if (!P) continue;
+        if (!P.sl.some((o) => carry.has(slotKey(o.di, o.k)))) { out.push(g); continue; }
+        const rest = P.sl.filter((o) => !carry.has(slotKey(o.di, o.k)));
+        if (!rest.length) continue;
+        const d = DISH[slotAt(w, rest[0])[0]];
+        const was = cookAt(d, P.sl, P.c), c0 = was && was.when === 'вечером' && cookAt(d, rest, was.cook) ? was.cook : null; // готовим в тот же вечер, что и раньше
+        if (shapeOf(rest) && rest.every((o) => slotAt(w, o)[0] === d.id) && cookAt(d, rest, c0)) out.push(grpStr(rest, normC(d, rest, c0)));
+        else rest.forEach((o) => out.push(grpStr([o], null)));
+      }
+      w.g = out;
     }
 
     function splitGroup(w, di, k) {
