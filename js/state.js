@@ -267,6 +267,9 @@ window.MENU_STATE = (function () {
       if (staleCheck(data && data.state)) return true;
       const st = valid(data && data.state);
       if (!st) return false;
+      // Выбранная неделя у каждого телефона своя: чужое листание недель не перекидывает «Сегодня»
+      const curId = S && S.weeks[S.cur] ? S.weeks[S.cur].id : null, ci = curId ? st.weeks.findIndex((w) => w.id === curId) : -1;
+      if (ci > -1) st.cur = ci;
       S = st; checked = validChecked(data.checked); pruneChecked();
       ls.set(LS_KEY, JSON.stringify(S)); ls.set(LS_CHECK, JSON.stringify(checked));
       room.last = JSON.stringify(payload()); saveRoom();
@@ -296,6 +299,22 @@ window.MENU_STATE = (function () {
       room.busy = false;
     }
 
+    function mergeState(b, m, r) {
+      const J = (x) => JSON.stringify(x), out = clone(r);
+      for (const k of Object.keys(m)) if (k !== 'weeks' && k !== 'cur' && J(m[k]) !== J(b[k])) out[k] = clone(m[k]);
+      const bW = new Map((b.weeks || []).map((w) => [w.id, w])), mW = new Map(m.weeks.map((w) => [w.id, w]));
+      let weeks = out.weeks.filter((w) => !(bW.has(w.id) && !mW.has(w.id) && J(bW.get(w.id)) === J(w))); // мы удалили, там не меняли
+      for (const w of m.weeks) {
+        const bw = bW.get(w.id);
+        if (bw && J(bw) === J(w)) continue; // у нас без изменений — берём серверную
+        const i = weeks.findIndex((x) => x.id === w.id);
+        if (i > -1) weeks[i] = clone(w); else weeks.push(clone(w));
+      }
+      weeks.sort((a, c) => (a.start < c.start ? -1 : a.start > c.start ? 1 : 0));
+      out.weeks = weeks.length ? weeks : out.weeks;
+      return out;
+    }
+
     async function push() {
       if (!room.code || stale) return;
       if (room.busy) { schedulePush(); return; }
@@ -312,16 +331,19 @@ window.MENU_STATE = (function () {
           room.rev = j.rev;
           let base = null;
           try { base = room.last ? JSON.parse(room.last) : null; } catch (e) { base = null; }
-          const onlyChecks = base && base.state && JSON.stringify(base.state) === JSON.stringify(S) && j.data && !staleCheck(j.data.state) && valid(j.data.state);
-          if (onlyChecks) {
+          const remote = j.data && !staleCheck(j.data.state) ? valid(j.data.state) : null;
+          if (base && base.state && remote) {
+            // Три стороны: что было у нас при прошлой синхронизации (base), что у нас сейчас (S) и что на сервере (remote).
+            // Наши изменения накладываем поверх серверных: по настройкам — по ключу, по неделям — по неделе, по галочкам — по галочке.
             const ck = validChecked(j.data.checked), was = base.checked || {}, mine = { ...checked };
             for (const key of new Set([...Object.keys(was), ...Object.keys(mine)])) {
               if (!!was[key] === !!mine[key]) continue;
               if (mine[key]) ck[key] = 1; else delete ck[key];
             }
+            const merged = mergeState(base.state, S, remote);
             room.busy = false;
-            applyRemote({ state: j.data.state, checked: ck });
-            room.last = JSON.stringify({ state: S, checked: validChecked(j.data.checked) });
+            applyRemote({ state: merged, checked: ck });
+            room.last = JSON.stringify({ state: remote, checked: validChecked(j.data.checked) });
             room.dirty = true; saveRoom();
             retry = true;
           } else {

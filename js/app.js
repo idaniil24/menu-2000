@@ -53,7 +53,12 @@
     const iso = todayISO();
     return ST.S.weeks.findIndex((w) => { const s = P_MOD.startOf(w); return iso >= s && iso <= addDays(s, 6); });
   }
-  { const i = weekOfToday(); if (i > -1) ST.S.cur = i; }
+  {
+    // Сегодня вне всех недель: открываем последнюю уже начавшуюся неделю (или первую, если все впереди)
+    let i = weekOfToday();
+    if (i < 0) { const iso = todayISO(); ST.S.weeks.forEach((w, j) => { if (P_MOD.startOf(w) <= iso) i = j; }); }
+    ST.S.cur = Math.max(0, i);
+  }
 
   let tab = 'today';
   let inviteOff = false; // приглашение по ссылке уже принято или от плана отключились — плашку больше не показываем
@@ -199,6 +204,21 @@
     const morningToday = evAll.filter((e) => e.cook === selDay && e.when === 'утром');
     const busyToday = S.busy[selDay];
 
+    // Воскресенье — стык недель: вечером готовка и заказ уже на следующую неделю
+    let nextBanner = '', nxEves = [];
+    const ended = !P_MOD.nextOf(w) && todayISO() > addDays(P_MOD.startOf(w), 6);
+    if (ended) nextBanner = `<div class="banner"><div><b>Эта неделя уже закончилась</b><span>Собери следующую — будут заказ и готовка.</span></div><button type="button" class="btn-sm" data-newweek>+ Новая неделя</button></div>`;
+    else if (selDay === 6) {
+      const nx = P_MOD.nextOf(w);
+      if (nx) {
+        nxEves = P_MOD.cookPlan(nx).filter((e) => e.cook === -1 && e.when !== 'утром');
+        const names = [...new Set(nxEves.map((e) => DISH[e.id].n))].join(', ');
+        nextBanner = `<div class="banner cook"><div><b>${nxEves.length ? `Вечером — готовка на «${esc(nx.name)}»` : `Завтра начинается «${esc(nx.name)}»`}</b><span>${nxEves.length ? esc(names) + '. ' : ''}Заказ в Купере на неё — в «Покупках».</span></div><div class="acts"><button type="button" class="btn-sm" data-gonext="cook">К готовке</button><button type="button" class="btn-sm" data-gonext="shop">Покупки</button></div></div>`;
+      } else {
+        nextBanner = `<div class="banner"><div><b>Неделя заканчивается</b><span>Собери следующую, чтобы был заказ и готовка на понедельник.</span></div><button type="button" class="btn-sm" data-newweek>+ Новая неделя</button></div>`;
+      }
+    }
+
     let eveBanner = '';
     if (evesToday.length) {
       const names = [...new Set(evesToday.map((e) => DISH[e.id].n))].join(', ');
@@ -206,12 +226,12 @@
     } else if (day3OnSel.length && !isCheat) {
       const list = [...new Set(day3OnSel.map((x) => C.ingName(x.sd.ing).toLowerCase() + ' ' + C.qtyTxt(x.sd.ing, x.sd.q)))].join(', ');
       eveBanner = `<div class="banner cook"><div><b>Свежий гарнир на 3-й день (~10 мин)</b><span>Сварить на 2 порции: ${esc(list)}</span></div><button type="button" class="btn-sm" data-tab="cook">Детали</button></div>`;
-    } else if (!isCheat) {
+    } else if (!isCheat && !nxEves.length) {
       eveBanner = `<div class="banner ok"><div><b>Вечером у плиты не стоишь</b><span>Еда уже готова${morningToday.length ? ' (только утреннее блюдо)' : ''}.</span></div></div>`;
     }
 
     if (isCheat) {
-      return `${strip}${eveBanner}<section class="card cheat-card"><h2>${DAYS_F[selDay]}, ${P_MOD.dm(selDay, w)} — Чит-мил ★</h2><p class="mut">День без готовки и закупок. Отдыхаешь от контейнеров и весов, завтра продолжаешь по плану.</p><button type="button" class="ghost sm" data-uncheat="${selDay}">Вернуть обычный день</button></section>`;
+      return `${strip}${nextBanner}${eveBanner}<section class="card cheat-card"><h2>${DAYS_F[selDay]}, ${P_MOD.dm(selDay, w)} — Чит-мил ★</h2><p class="mut">${nxEves.length ? 'По этой неделе ничего не готовишь и не покупаешь. Вечером — только готовка на следующую неделю (см. выше).' : 'День без готовки и закупок. Отдыхаешь от контейнеров и весов, завтра продолжаешь по плану.'}</p><button type="button" class="ghost sm" data-uncheat="${selDay}">Вернуть обычный день</button></section>`;
     }
 
     const t = C.dayTot(day), th = S.two.b || S.two.l || S.two.d || S.two.s || S.two.e ? C.dayTotHer(day) : null;
@@ -323,7 +343,7 @@
       </article>`;
     }).join('');
 
-    return `${strip}${summary}${eveBanner}<div class="meals">${meals}</div>`;
+    return `${strip}${nextBanner}${summary}${eveBanner}<div class="meals">${meals}</div>`;
   }
 
   /* ---------- ЭКРАН 2: ГОТОВКА ---------- */
@@ -347,7 +367,7 @@
       if (b.sidesDay3.length) {
         const d3 = b.sidesDay3[0].di;
         const txt = b.sidesDay3.map((x) => `${C.ingName(x.ing).toLowerCase()} ${C.qtyTxt(x.ing, x.q)}`).join(', ');
-        items.push({ day: d3, rank: 0.2, txt: `Свежий гарнир к «${DISH[e.id].n}» (на 1 день, ~10 мин): ${txt}. Основное блюдо уже готово с ${P_MOD.dayShort(e.cook)}.` });
+        items.push({ day: d3, rank: 0.2, txt: `Свежий гарнир к «${DISH[e.id].n}» (на 1 день, ~10 мин): ${txt.replace(/\.$/, '')}. Основное блюдо уже готово с ${P_MOD.dayShort(e.cook)}.` });
       }
     }
 
@@ -409,6 +429,13 @@
     const freeze = rs.filter((r) => r.freezeL.length);
     const later = rs.filter((r) => r.later.length && C.ingDef(r.ing).cat !== 'pantry');
     const lefts = rs.map((r) => [r.ing, C.leftover(r, need, w)]).filter(([, l]) => l);
+    // Остаток долгого хранения (крупы, консервы, заморозка, яйца): не пропадёт, но его стоит видеть
+    const stash = rs.filter((r) => !lefts.some(([i]) => i === r.ing) && C.ingDef(r.ing).cat !== 'pantry').map((r) => {
+      const p = C.prodOf(r.ing), I = C.ingDef(r.ing);
+      if (p.kg || !p.w) return null;
+      const left = C.costOf(r).bought - (r.need - (r.home || 0));
+      return left >= Math.max(p.w * 0.2, I.u === 'pcs' ? 2 : 30) ? [r.ing, left] : null;
+    }).filter(Boolean);
     const mainFirst = (mp) => (x, y) => (MAIN_CAT[C.ingDef(y).cat] || 0) - (MAIN_CAT[C.ingDef(x).cat] || 0) || mp[y] - mp[x];
 
     const evesCount = P_MOD.evenings(ev);
@@ -418,7 +445,8 @@
       <div class="fold-body">
         ${freeze.length ? `<p class="small"><b>Заморозить сразу:</b></p><ul>${freeze.map((r) => `<li>${esc(C.ingDef(r.ing).n)} — ${C.qtyTxt(r.ing, r.freezeL.reduce((t, u) => t + u.q, 0))}</li>`).join('')}</ul>` : '<p class="small mut">Замораживать ничего не нужно — всё долежит.</p>'}
         ${later.length ? `<p class="small"><b>Докупить в Ленте позже:</b></p><ul>${later.map((r) => `<li>${esc(C.ingDef(r.ing).n)} — ${r.later.map((x) => `${C.buyTxt(r.ing, x.q)} к ${P_MOD.dayDat(x.day, w)}`).join(', ')}</li>`).join('')}</ul>` : ''}
-        ${lefts.length ? `<p class="small"><b>Останется от упаковок:</b></p><ul>${lefts.map(([ing, l]) => `<li>${esc(C.ingDef(ing).n)} (~${l.txt}): ${esc(l.tip)}</li>`).join('')}</ul>` : '<p class="small mut">Упаковки уходят почти целиком.</p>'}
+        ${lefts.length ? `<p class="small"><b>Останется от упаковок (скоропорт):</b></p><ul>${lefts.map(([ing, l]) => `<li>${esc(C.ingDef(ing).n)} (~${l.txt}): ${esc(l.tip)}</li>`).join('')}</ul>` : '<p class="small mut">Скоропортящееся уходит почти целиком.</p>'}
+        ${stash.length ? `<p class="small"><b>Останется в запас (хранится):</b> ${stash.map(([ing, q]) => `${esc(C.shortIngName(ing))} ~${C.qtyTxt(ing, q)}`).join(', ')}. Внеси в «Есть дома» следующей недели.</p>` : ''}
       </div>
     </details>`;
 
@@ -440,6 +468,9 @@
           const pd = d.t === 'm' ? plateRows(e, two, actMap) : [];
           const calcOn = !!openCalc[bk];
 
+          const offWhy = P_MOD.busyEv(e)
+            ? `<p class="cook-line warn-txt">${e.cook < 0 && e.off ? 'Это вечер чит-мила прошлой недели, но готовка уже на Пн–Ср этой: после праздника.' : e.off ? 'В этот день чит-мил, а раньше поставить готовку некуда: свободного вечера в пределах срока хранения нет.' : 'Этот вечер отмечен как зал, а раньше поставить готовку некуда.'} Не получится — поменяй размер партии или блюдо.</p>`
+            : '';
           return `<article class="card cook-card ${P_MOD.busyEv(e) ? 'bad' : ''}">
             <div class="cook-top">
               ${svgOf(e.id, o0.side, 'art sm', o0.v)}
@@ -449,8 +480,9 @@
                 <small>${P_MOD.occTxt(e, ', ', w)} · ${d.time} мин (руками ~${P_MOD.actFor(d, b.n)})</small>
               </div>
             </div>
+            ${offWhy}
             ${take.length ? `<p class="cook-line"><b>Сырое:</b> ${take.join(', ')}</p>` : ''}
-            ${sidesNow ? `<p class="cook-line"><b>Гарнир сейчас${b.sidesDay3.length ? ' (на 2 дня)' : ''}:</b> ${sidesNow}</p>` : ''}
+            ${sidesNow ? `<p class="cook-line"><b>${b.sidesNow.every((x) => !cookedSides.has(x.side)) ? 'Гарнир к столу' : 'Гарнир сейчас' + (b.sidesDay3.length ? ' (на 2 дня)' : '')}:</b> ${sidesNow}</p>` : ''}
             ${sides3 ? `<p class="cook-line warn-txt"><b>На 3-й день сварить свежим:</b> ${sides3}</p>` : ''}
             ${fresh ? `<p class="cook-line mut"><b>Свежим к столу:</b> ${fresh}</p>` : ''}
             ${pd.length ? `<div class="plate-tbl">
@@ -535,12 +567,12 @@
     const w = week(), P = P_MOD.purchase(w), need = P_MOD.shopping(w);
     const inK = (r) => r.where === 'k' && r.now > 0;
     const inL = (r) => !C.atHome(r) && (r.where === 'l' || r.later.length > 0);
-    const tot = { k: 0, l: 0 }, cnt = { k: 0, l: 0, h: Object.keys(w.stock || {}).length };
+    const tot = { k: 0, l: 0 }, cnt = { k: 0, l: 0, h: Object.keys(w.stock || {}).length, pan: 0 };
     for (const ing in P) {
       const r = P[ing], c = C.costOf(r);
       if (inK(r)) cnt.k++;
       if (inL(r)) cnt.l++;
-      if (C.ingDef(ing).cat !== 'pantry') { tot.k += c.k; tot.l += c.l; }
+      if (C.ingDef(ing).cat !== 'pantry') { tot.k += c.k; tot.l += c.l; } else if (inK(r)) cnt.pan++;
     }
 
     const tabs = [
@@ -551,7 +583,7 @@
     ];
     const head = `<div class="shop-top">
       <div><h2>Покупки</h2><p class="mut small">${esc(w.name)} · ${P_MOD.weekRange(w)}</p></div>
-      <div class="shop-sum"><b>${fmt(tot.k)} ₽</b><span>Купер · Лента ≈ ${fmt(tot.l)} ₽</span></div>
+      <div class="shop-sum"><b>${fmt(tot.k)} ₽</b><span>Купер${cnt.pan ? ` (без ${cnt.pan} «проверь дома»)` : ''} · Лента ≈ ${fmt(tot.l)} ₽</span></div>
     </div>
     <div class="seg four">${tabs.map(([id, n]) => `<button type="button" class="${shopView === id ? 'on' : ''}" data-shopv="${id}">${n}</button>`).join('')}</div>
     <div class="acts">
@@ -871,9 +903,13 @@
   function setBusy(i, on) {
     const u = snapshot('Вернул как было');
     ST.S.busy = ST.S.busy.slice(); ST.S.busy[i] = on ? 1 : 0;
-    ST.S.weeks.forEach((w) => P_MOD.relayout(w));
+    // Прошедшие недели не перекладываем: они уже съедены
+    const today = todayISO();
+    const before = JSON.stringify(ST.S.weeks.map((w) => w.days));
+    ST.S.weeks.forEach((w) => { if (addDays(P_MOD.startOf(w), 6) >= today) P_MOD.relayout(w); });
+    const moved = before !== JSON.stringify(ST.S.weeks.map((w) => w.days));
     ST.save(); render();
-    toast(`${DAYS_F[i]}: ${on ? 'вечером не готовишь' : 'вечер свободен'}. Партии переложены (завтраки/перекусы не затронуты).`, u);
+    toast(`${DAYS_F[i]}: ${on ? 'вечером не готовишь' : 'вечер свободен'}. ${moved ? 'Партии переложены, блюда в некоторых днях поменялись' : 'Готовка переставлена, блюда те же'} (завтраки/перекусы не затронуты).`, u);
   }
 
   function copyForKuper() {
@@ -912,6 +948,11 @@
     const ds = t.dataset;
     if (ds.close != null) { closeModal(); return; }
     if (ds.tab) { setTab(ds.tab); return; }
+    if (ds.gonext) {
+      const nx = P_MOD.nextOf(week()), i = ST.S.weeks.indexOf(nx);
+      if (i > -1) { ST.S.cur = i; selDay = 0; setTab(ds.gonext); window.scrollTo(0, 0); }
+      return;
+    }
     if (ds.selday != null) { selDay = +ds.selday; render(); return; }
     if (ds.jumpday != null) { selDay = +ds.jumpday; tab = 'today'; render(); window.scrollTo(0, 0); return; }
     if (ds.week != null) { ST.S.cur = +ds.week; selDay = todayIdxOf(week()); renaming = false; ST.save(); render(); return; }
@@ -937,7 +978,12 @@
       const u = snapshot('Вернул как было');
       if (from != null) {
         // Вариант рыбы/макарон задан прямо в блюдах недели — меняем его там, где стоял закончившийся товар
-        const w = week(), fix = (x) => { if (Array.isArray(x) && x[2] === from && C.varIngOf(x[0], x[1]) === base) x[2] = +idx; };
+        const w = week(), fix = (x) => {
+          // Вариант бывает задан явно (x[2]) или по умолчанию (общий выбор товара)
+          if (!Array.isArray(x) || C.varIngOf(x[0], x[1]) !== base) return;
+          const cur = Number.isInteger(x[2]) ? x[2] : C.varIdx(base, x[2]);
+          if (cur === from) x[2] = +idx;
+        };
         for (const day of w.days) { fix(day.l); fix(day.d); }
         const nx = P_MOD.nextOf(w), cin = nx ? P_MOD.carryIn(nx) : new Set();
         if (nx) for (const k of ['l', 'd']) if (cin.has('0' + k)) fix(nx.days[0][k]);
