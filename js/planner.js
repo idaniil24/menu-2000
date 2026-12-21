@@ -575,6 +575,8 @@ window.MENU_PLAN = (function () {
       const e = mainEventAt(W, t), sl = e ? e.occ.map((o) => ({ di: o.di, k: o.k })) : [t];
       const val = side ? [id, side] : [id];
       const c = chooseCook(W, sl, nd, usedEves(W, sl));
+      // Блюдо, которое не хранится (keeps: 0), готовится только к ужину: в обед его не ставим, план не трогаем
+      if (c === undefined) { const lt0 = local(W, t); if (!cookAt(nd, [lt0.o], null) && !cookAt(nd, [lt0.o], 'same')) return null; }
       if (c !== undefined) {
         sl.forEach((o) => putSlot(W, o, sameSl(o, t) ? val : [id]));
         setGroups(W, sl, [grpStr(sl, normC(nd, sl, c))]);
@@ -654,6 +656,8 @@ window.MENU_PLAN = (function () {
           if (cheat[di] && old && old[di]) return clone(old[di]);
           const mk = (k) => fitSlot(L[slotKey(di, k)] || [filler], null);
           const eDish = EV[di % EV.length];
+          // Пересборка недели меняет только обеды и ужины: завтраки, перекус, десерт и её блюда переносим как были
+          if (old && old[di]) { const o = clone(old[di]); o.l = mk('l'); o.d = mk('d'); return o; }
           // Постоянные завтраки и перекус по умолчанию!
           return { b: ['b_bowl'], l: mk('l'), s: ['s_apple'], d: mk('d'), e: [eDish], her: { b: ['b_eggs'] } };
         });
@@ -680,7 +684,7 @@ window.MENU_PLAN = (function () {
     // Точечные подсказки под остатки дома (правило 2: только обед/ужин)
     function suggestForStock(w, ing) {
       const S = getS(), base = C.ingDef(ing).base || ing;
-      return D.DISHES.filter((d) => d.t === 'm' && !d.quick && !S.ban[d.id] && d.ing.some(([i]) => i === base)).slice(0, 4);
+      return D.DISHES.filter((d) => d.t === 'm' && !d.quick && d.keeps > 0 && !S.ban[d.id] && d.ing.some(([i]) => i === base)).slice(0, 4);
     }
 
     // Точечные подсказки «нет в наличии в магазине»
@@ -688,7 +692,7 @@ window.MENU_PLAN = (function () {
       const S = getS(), base = C.ingDef(ing).base || ing;
       const evs = mainEvents(w).filter((e) => e.occ.some((o) => C.rawLines(e.id, o.side, o.v).some((l) => C.ingDef(l.ing).base === base || l.ing === ing || l.ing === base)));
       const prAlts = D.ING[base] && D.ING[base].pr.length > 1 ? D.ING[base].pr.map((p, i) => ({ idx: i, p })).filter((x) => x.idx !== C.prodIdx(base)) : [];
-      const dishAlts = D.DISHES.filter((d) => d.t === 'm' && !d.quick && !S.ban[d.id] && !d.ing.some(([i]) => i === base)).slice(0, 4);
+      const dishAlts = D.DISHES.filter((d) => d.t === 'm' && !d.quick && d.keeps > 0 && !S.ban[d.id] && !d.ing.some(([i]) => i === base)).slice(0, 4);
       return { events: evs, prAlts, dishAlts };
     }
 

@@ -11,6 +11,7 @@ function boot(opt = {}) {
   const w = dom.window;
   if (opt.storage) for (const [k, v] of Object.entries(opt.storage)) w.localStorage.setItem(k, v);
   w.__MENU_TEST_ON__ = true;
+  w.__MENU_TODAY__ = opt.today || '2026-12-21'; // фиксированная «сегодня», чтобы тесты не зависели от даты запуска
   if (opt.syncUrl) w.MENU_SYNC_URL = opt.syncUrl;
   if (opt.fetch) w.fetch = opt.fetch;
   w.confirm = opt.confirm || (() => true);
