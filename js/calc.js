@@ -204,12 +204,14 @@ window.MENU_CALC = (function () {
 
     // Расширенный расчёт для Способа 1 (+ опциональный фактический вес кастрюли actualMap: { 'котлеты': 800 })
     // Возвращает массив { n, meG, herG, expectedMeG, meK, herK, meP, herP, kcal100, isSide }
-    function plateDetails(id, side, v, two, sumFactor, actualMap) {
+    // sideFactor — сколько «порций-долей» гарнира варится в этой кастрюле (гарнир в 3-дневной партии варят на 2 дня, в обед+ужин гарниры могут быть разные)
+    function plateDetails(id, side, v, two, sumFactor, actualMap, sideFactor) {
       const P = D.PLATE || {}, out = [];
       const raw = rawLines(id, side, v);
       const ratioMe = sumFactor ? 1 / sumFactor : 1;
       const ratioHer = sumFactor ? (getS().her / sumFactor) : getS().her;
       const add = (comps, ls, isSide) => {
+        const fac = isSide && sideFactor != null ? sideFactor : sumFactor;
         for (const [n, y, extra] of comps || []) {
           let gMe = 0, gHer = 0, any = false;
           const nutMe = Z(), nutHer = Z();
@@ -232,7 +234,7 @@ window.MENU_CALC = (function () {
           let finalMeG = gMe, finalHerG = gHer;
           if (actual) {
             // если указан фактический вес партии, делим ровно по долям (не меняя ккал порции!)
-            const denom = sumFactor || (two ? 1 + getS().her : 1);
+            const denom = fac || (two ? 1 + getS().her : 1);
             finalMeG = actual / denom;
             finalHerG = two ? finalMeG * getS().her : 0;
           }
@@ -248,7 +250,7 @@ window.MENU_CALC = (function () {
               n,
               meG: finalMeG,
               herG: finalHerG,
-              expectedTotalG: sumFactor ? (expectedTotal / (two ? 1 + getS().her : 1)) * sumFactor : expectedTotal,
+              expectedTotalG: fac ? (expectedTotal / (two ? 1 + getS().her : 1)) * fac : expectedTotal,
               expectedMeG: gMe,
               meK: nutMe.k,
               herK: nutHer.k,

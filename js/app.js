@@ -34,15 +34,26 @@
   };
 
   // Автовыбор сегодняшнего дня недели, если текущая дата попадает в неделю
+  function todayISO() {
+    if (typeof window.__MENU_TODAY__ === 'string') return window.__MENU_TODAY__;
+    const now = new Date();
+    return now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+  }
   function todayIdxOf(w) {
     try {
-      const now = new Date();
-      const iso = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+      const iso = todayISO();
       const s = P_MOD.startOf(w);
       const diff = Math.round((new Date(iso + 'T00:00:00Z') - new Date(s + 'T00:00:00Z')) / 86400000);
       return diff >= 0 && diff <= 6 ? diff : 0;
     } catch (e) { return 0; }
   }
+
+  // При открытии сайта показываем неделю, в которую попадает сегодняшний день (если такая есть)
+  function weekOfToday() {
+    const iso = todayISO();
+    return ST.S.weeks.findIndex((w) => { const s = P_MOD.startOf(w); return iso >= s && iso <= addDays(s, 6); });
+  }
+  { const i = weekOfToday(); if (i > -1) ST.S.cur = i; }
 
   let tab = 'today';
   let selDay = todayIdxOf(week());
@@ -106,6 +117,31 @@
   function sumFactorOf(e) {
     const S = ST.S;
     return e.occ.reduce((t, o) => t + (o.who === 'both' ? 1 + S.her : o.who === 'me' ? 1 : S.her), 0);
+  }
+
+  // Гарниры партии по кастрюлям: одинаковый гарнир варится вместе, гарнир 3-го дня — отдельно и свежим
+  const occF = (o) => (o.who === 'both' ? 1 + ST.S.her : o.who === 'me' ? 1 : ST.S.her);
+  function sidePots(e) {
+    const is3 = e.occ.length === 3 && DISH[e.id].t === 'm', pots = [];
+    e.occ.forEach((o, idx) => {
+      if (!o.side || o.side === 'none') return;
+      const day3 = is3 && idx === 2 && cookedSides.has(o.side);
+      let p = pots.find((x) => x.side === o.side && x.day3 === day3);
+      if (!p) pots.push((p = { side: o.side, day3, f: 0, o, idx: [] }));
+      p.f += occF(o); p.idx.push(idx);
+    });
+    return pots;
+  }
+  // Строки «на тарелку»: основное — на всю партию, каждый гарнир — по своей кастрюле. only — индекс приёма (для «Сегодня»)
+  function plateRows(e, two, actMap, only) {
+    const o0 = e.occ[only != null ? only : 0], sumF = sumFactorOf(e);
+    const rows = C.plateDetails(e.id, null, o0.v, two, sumF, actMap);
+    for (const pot of sidePots(e)) {
+      if (only != null && !pot.idx.includes(only)) continue;
+      const sr = C.plateDetails(e.id, pot.side, pot.o.v, two, sumF, pot.day3 ? null : actMap, pot.f).filter((x) => x.isSide);
+      for (const x of sr) { if (pot.day3) { x.day3 = true; if (only == null) x.n += ' (3-й день)'; } rows.push(x); }
+    }
+    return rows;
   }
 
   function renderNav() {
@@ -224,11 +260,10 @@
       if (isMain) {
         const e = P_MOD.eventOf(w, selDay, k, null);
         const isCarry = carry.has(selDay + k);
-        const idxInBatch = e ? e.occ.findIndex((o) => o.di === selDay && o.k === k) : 0;
+        const idxInBatch = e ? e.occ.findIndex((o) => (o.di === selDay || (isCarry && o.di === selDay + 7)) && o.k === k) : 0;
         const batchLen = e ? e.occ.length : 1;
         const actMap = e ? actualMapFor(e.owner || w, e) : null;
-        const sumF = e ? sumFactorOf(e) : (two ? 1 + S.her : 1);
-        const pd = C.plateDetails(id, side, v, two, sumF, actMap);
+        const pd = e && idxInBatch > -1 ? plateRows(e, two, actMap, idxInBatch) : C.plateDetails(id, side, v, two, e ? sumFactorOf(e) : (two ? 1 + S.her : 1), actMap);
         const mMe = C.macros(id, side, k, 'me', v);
         const mHer = two ? C.macrosHer(id, side, k, v) : null;
         const pk = C.pickOf(id, v);
@@ -400,8 +435,7 @@
           const fresh = byDays(w, b.fresh);
           const o0 = e.occ[0], two = !!ST.S.two[o0.k];
           const actMap = actualMapFor(w, e);
-          const sumF = sumFactorOf(e);
-          const pd = d.t === 'm' ? C.plateDetails(e.id, o0.side, o0.v, two, sumF, actMap) : [];
+          const pd = d.t === 'm' ? plateRows(e, two, actMap) : [];
           const calcOn = !!openCalc[bk];
 
           return `<article class="card cook-card ${P_MOD.busyEv(e) ? 'bad' : ''}">
@@ -424,7 +458,7 @@
             <button type="button" class="ghost sm full-w" data-togglecalc="${esc(bk)}">${calcOn ? 'Скрыть уточнение веса кастрюли' : 'Уточнить вес кастрюли (по желанию)'}</button>
             ${calcOn ? `<div class="pot-calc">
               <p class="small mut">Если блюдо ужарилось иначе — введи вес готового. Калории тарелки останутся прежними, пересчитаются граммы и ккал/100 г.</p>
-              ${pd.filter((x) => !x.isSide || x.expectedTotalG > 50).map((x) => {
+              ${pd.filter((x) => !x.day3 && (!x.isSide || x.expectedTotalG > 50)).map((x) => {
                 const ck = bk + '|' + x.n;
                 const useT = !!useTareMap[ck];
                 const rawVal = actualW[ck] ? actualW[ck] + (useT ? ST.S.tare : 0) : Math.round(x.expectedTotalG) + (useT ? ST.S.tare : 0);
@@ -766,7 +800,8 @@
     }).join('');
 
     const replaceOnly = modal.tab === 'replace';
-    const alts = ctx ? D.DISHES.filter((x) => x.t === d.t && x.id !== id) : [];
+    // В обед не предлагаем блюда, которые не хранятся (их готовят прямо к ужину)
+    const alts = ctx ? D.DISHES.filter((x) => x.t === d.t && x.id !== id && !(modal.k === 'l' && x.t === 'm' && !x.quick && !(x.keeps > 0))) : [];
     const replaceHtml = ctx ? `<div class="alts">${alts.map((x) => {
       const s2 = x.sides ? x.sides[0] : undefined;
       return `<button type="button" class="alt-d" data-pick="${x.id}">${svgOf(x.id, s2, 'art sm')}<span><b>${esc(x.n)}</b><small>${her ? fmt(C.macrosHer(x.id, s2, modal.k).k) : C.kc(x.id, s2, modal.k)} ккал${x.keeps >= 3 ? ' · 3 дня' : x.keeps > 0 ? ` · ${x.keeps} дн.` : ''}</small></span></button>`;
@@ -820,6 +855,8 @@
     }
     ST.save();
   }
+
+  const noLunchTxt = (id) => `«${DISH[id].n}» не хранится и готовится прямо к ужину, поэтому в обед его не поставить. Выбери ужин.`;
 
   function replaceDish(di, k, id, who, side) {
     if (TYPE[k] === 'm' && who !== 'her') return P_MOD.replaceMain(week(), di, k, id, side);
@@ -921,6 +958,7 @@
     if (ds.pick && modal) {
       const u = snapshot('Вернул как было');
       const note = replaceDish(modal.di, modal.k, ds.pick, modal.who);
+      if (note === null) { toast(noLunchTxt(ds.pick)); return; }
       ST.save(); modal.tab = 'info'; render();
       toast('Заменил на «' + DISH[ds.pick].n + '»' + note, u);
       return;
@@ -937,7 +975,7 @@
       const di = +$('#pday').value, k = $('#pslot').value;
       if (P_MOD.cheatOf(week(), di)) { toast(`${DAYS_F[di]} — чит-мил.`); return; }
       const u = snapshot('Вернул как было');
-      replaceDish(di, k, modal.id, null, modal.side && DISH[modal.id].sides ? modal.side : undefined);
+      if (replaceDish(di, k, modal.id, null, modal.side && DISH[modal.id].sides ? modal.side : undefined) === null) { toast(noLunchTxt(modal.id)); return; }
       ST.save(); closeModal(); render(); toast('Поставил в ' + DAYS[di] + ', ' + SLOT_GEN[k], u); return;
     }
     if (ds.ban) {
@@ -953,7 +991,7 @@
     }
     if (ds.where) {
       const [ing, wh] = ds.where.split(':');
-      if (D.ING[ing] && (WHERE[wh] || wh === 'auto')) {
+      if (C.ingDef(ing) && (WHERE[wh] || wh === 'auto')) {
         const u = snapshot('Вернул как было');
         if (wh === 'auto') delete ST.S.where[ing];
         else ST.S.where[ing] = wh;
@@ -1018,12 +1056,14 @@
       const [di, k] = t.value.split(':');
       const u = snapshot('Вернул как было');
       const note = P_MOD.replaceMain(week(), +di, k, ds.applystock);
+      if (note === null) { toast(noLunchTxt(ds.applystock)); return; }
       ST.save(); closeModal(); render(); toast('Поставлено: ' + DISH[ds.applystock].n + note, u); return;
     }
     if (ds.oosdish && t.value && modal) {
       const [di, k] = ds.oosdish.split(':');
       const u = snapshot('Вернул как было');
       const note = P_MOD.replaceMain(week(), +di, k, t.value);
+      if (note === null) { toast(noLunchTxt(t.value)); return; }
       ST.save(); closeModal(); render(); toast('Заменено на: ' + DISH[t.value].n + note, u); return;
     }
     if (ds.two) { ST.S.two[ds.two] = t.checked ? 1 : 0; ST.save(); render(); return; }
@@ -1112,7 +1152,7 @@
       qtyTxt: C.qtyTxt, varIngOf: C.varIngOf, render, openModal, closeModal, setTab,
       push: ST.push, pull: ST.pull, save: ST.save, saveRoom: ST.saveRoom, loadRoom: ST.loadRoom, applyRemote: ST.applyRemote,
       setSelDay(i) { selDay = i; }, setShopView(v) { shopView = v; }, setWeekSub(v) { weekSub = v; },
-      setActualW(k, v) { actualW[k] = v; }, batchKeyOf
+      setActualW(k, v) { actualW[k] = v; }, batchKeyOf, plateRows
     };
   }
 })();

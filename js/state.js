@@ -14,7 +14,14 @@ window.MENU_STATE = (function () {
   const clone = (o) => JSON.parse(JSON.stringify(o));
 
   function create(D, onRemoteApply, onStale) {
-    const { SLOTS, TYPE, SPLIT_K } = window.MENU_CALC;
+    const { SLOTS, TYPE, SPLIT_K, VAR_ING } = window.MENU_CALC;
+    // Ключ продукта: обычный (beef) или конкретный вариант рыбы/макарон (fish_8, pasta_1)
+    const VAR_RE = /^([a-z]+)_(\d{1,2})$/;
+    const ingOk = (k) => {
+      if (Object.hasOwn(D.ING, k)) return true;
+      const m = VAR_RE.exec(k);
+      return !!m && VAR_ING.includes(m[1]) && Object.hasOwn(D.ING, m[1]) && +m[2] < D.ING[m[1]].pr.length;
+    };
     const { addDays, mondayOf, okISO, parseGrp, grpSlots } = window.MENU_PLAN;
     const DISH = Object.fromEntries(D.DISHES.map((d) => [d.id, d]));
     const BAN_GROUPS = [
@@ -52,7 +59,7 @@ window.MENU_STATE = (function () {
       if (!o || typeof o !== 'object' || Array.isArray(o)) return out;
       for (const k of Object.keys(o).slice(0, 200)) {
         const v = o[k];
-        if (Object.hasOwn(D.ING, k) && typeof v === 'number' && isFinite(v) && v > 0) out[k] = Math.min(100000, Math.round(v * 100) / 100);
+        if (ingOk(k) && typeof v === 'number' && isFinite(v) && v > 0) out[k] = Math.min(100000, Math.round(v * 100) / 100);
       }
       return out;
     }
@@ -65,7 +72,7 @@ window.MENU_STATE = (function () {
       for (const key of keys) {
         const k2 = /^\d{1,2}:/.test(key) ? 'w' + key : key;
         const m = CK_RE.exec(k2);
-        if (m && Object.hasOwn(D.ING, m[2]) && c[key] === 1) out[k2] = 1;
+        if (m && ingOk(m[2]) && c[key] === 1) out[k2] = 1;
       }
       return out;
     }
@@ -145,8 +152,21 @@ window.MENU_STATE = (function () {
         x.days = clone(n.days); x.g = n.g.slice(); x.cheat = (n.cheat || [0, 0, 0, 0, 0, 0, 0]).slice(); x.stock = { ...n.stock }; x.start = addDays(D.START, 7);
         mig = true;
       }
-      // v8 → v9: бережно сохраняем все существующие недели и остатки, добавляем Неделю 3 (если не было) и включаем её завтрак
-      out.cur = mig ? 1 : Math.min(Math.max(0, st.cur | 0), out.weeks.length - 1);
+      // v8 → v9: бережно сохраняем все существующие недели и остатки, добавляем Неделю 3 (если недели с этим понедельником ещё нет) и включаем её завтрак
+      const start3 = addDays(D.START, 14);
+      const curW = out.weeks[Math.min(Math.max(0, st.cur | 0), out.weeks.length - 1)];
+      if (oldV < 9 && D.WEEKS[2] && out.weeks.length < 30 && !out.weeks.some((w) => w.start === start3)) {
+        const n = D.WEEKS[2], ids = new Set(out.weeks.map((w) => w.id));
+        let id = 'w2'; while (ids.has(id)) id = newId();
+        const names = new Set(out.weeks.map((w) => w.name));
+        out.weeks.push({
+          id, name: names.has(n.name) ? n.name + ' (новая)' : n.name, start: start3,
+          days: clone(n.days), cheat: n.cheat ? n.cheat.slice() : [0, 0, 0, 0, 0, 0, 0],
+          g: n.g ? n.g.slice() : null, stock: n.stock ? { ...n.stock } : {}
+        });
+        out.weeks.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
+      }
+      out.cur = mig ? 1 : Math.max(0, out.weeks.indexOf(curW));
       if (typeof st.her === 'number' && isFinite(st.her)) out.her = Math.min(1, Math.max(0.5, Math.round(st.her * 100) / 100));
       if (oldV < 2 && out.her === 0.8) out.her = HER0;
       if (st.two && typeof st.two === 'object') for (const [k] of SLOTS) out.two[k] = st.two[k] ? 1 : 0;
@@ -160,12 +180,16 @@ window.MENU_STATE = (function () {
       if (typeof st.tare === 'number' && isFinite(st.tare) && st.tare >= 0 && st.tare <= 5000) out.tare = Math.round(st.tare);
       out.prod = { ...(D.DEFAULT_PROD || {}) };
       if (st.prod && typeof st.prod === 'object') {
+        // В v9 поменялся порядок товаров у свежих овощей и хлеба: переводим старый выбор на тот же товар
+        const REMAP_V8 = { freshVeg: [4, 3, 2, 1, 0], bread: [1, 2] };
         for (const k in st.prod) {
-          if (Object.hasOwn(D.ING, k) && Number.isInteger(st.prod[k]) && st.prod[k] >= 0 && st.prod[k] < D.ING[k].pr.length) out.prod[k] = st.prod[k];
+          let i = st.prod[k];
+          if (oldV < 9 && REMAP_V8[k] && Number.isInteger(i)) i = REMAP_V8[k][i];
+          if (Object.hasOwn(D.ING, k) && Number.isInteger(i) && i >= 0 && i < D.ING[k].pr.length) out.prod[k] = i;
         }
       }
       if (st.where && typeof st.where === 'object') {
-        for (const k in st.where) if (Object.hasOwn(D.ING, k) && (st.where[k] === 'l' || st.where[k] === 'k')) out.where[k] = st.where[k];
+        for (const k in st.where) if (ingOk(k) && (st.where[k] === 'l' || st.where[k] === 'k')) out.where[k] = st.where[k];
       }
       if (Array.isArray(st.busy)) out.busy = Array.from({ length: 7 }, (_, i) => (st.busy[i] ? 1 : 0));
       if (st.ban && typeof st.ban === 'object') {
