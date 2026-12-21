@@ -176,7 +176,7 @@ window.MENU_STATE = (function () {
       if (oldV < 9 && out.weeks.some((w) => w.days.some((d) => d.her && d.her.b))) {
         out.split.b = 1; // чтобы её завтрак «Яйца с хлебом» перестал скрываться!
       }
-      if (typeof st.kcal === 'number' && st.kcal >= 1200 && st.kcal <= 4000) out.kcal = Math.round(st.kcal);
+      if (typeof st.kcal === 'number' && st.kcal >= 1200 && st.kcal <= 4000) out.kcal = Math.max(1700, Math.round(st.kcal)); // ниже 1700 генератор не укладывается в потолок с белком от 110 г
       if (typeof st.tare === 'number' && isFinite(st.tare) && st.tare >= 0 && st.tare <= 5000) out.tare = Math.round(st.tare);
       out.prod = { ...(D.DEFAULT_PROD || {}) };
       if (st.prod && typeof st.prod === 'object') {
@@ -199,8 +199,8 @@ window.MENU_STATE = (function () {
       return out;
     }
 
-    let S = null;
-    try { S = valid(JSON.parse(ls.get(LS_KEY) || 'null')); } catch (e) { S = null; }
+    let S = null, rawV = 0;
+    try { const raw = JSON.parse(ls.get(LS_KEY) || 'null'); rawV = raw && Number(raw.v) || 0; S = valid(raw); } catch (e) { S = null; }
     if (!S) S = defaults();
     let checked = {};
     try { checked = validChecked(JSON.parse(ls.get(LS_CHECK) || '{}')); } catch (e) { checked = {}; }
@@ -215,6 +215,8 @@ window.MENU_STATE = (function () {
     const serverOn = () => !!API && /(^|\.)github\.io$|^localhost$|^127\.0\.0\.1$/.test(location.hostname);
     const room = { code: '', rev: -1, busy: false, dirty: false, err: '', last: '' };
     let stale = false, pushTimer = 0, retry = false;
+    // Сохранённый план записан более новой версией сайта: на сервер ничего не отправляем, пока страница не обновится
+    if (rawV > MY_VERSION) stale = true;
 
     function loadRoom() {
       const raw = ls.get(LS_ROOM) || '';
@@ -281,7 +283,8 @@ window.MENU_STATE = (function () {
         else if (status !== 200) throw new Error(status);
         else {
           room.err = '';
-          if (!room.dirty && j.rev !== room.rev) {
+          // План на сервере от более новой версии: rev не запоминаем, чтобы после перезагрузки защита сработала снова
+          if (!room.dirty && j.rev !== room.rev && !staleCheck(j.data && j.data.state)) {
             room.rev = j.rev;
             if (!applyRemote(j.data)) room.dirty = true;
             saveRoom();
@@ -305,6 +308,7 @@ window.MENU_STATE = (function () {
           room.rev = j.rev; room.last = now; room.err = '';
           if (JSON.stringify(payload()) === now) room.dirty = false;
         } else if (status === 409) {
+          if (staleCheck(j.data && j.data.state)) { room.busy = false; return; }
           room.rev = j.rev;
           let base = null;
           try { base = room.last ? JSON.parse(room.last) : null; } catch (e) { base = null; }

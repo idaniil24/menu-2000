@@ -80,6 +80,7 @@ window.MENU_CALC = (function () {
     }
 
     function amt(l, who, two) {
+      if (who === 'both') return amt(l, 'me', two) + amt(l, 'her', two);
       const S = getS();
       if (who === 'her' && !two) return 0;
       const I = ingDef(l.ing), p = prodOf(l.ing);
@@ -107,7 +108,8 @@ window.MENU_CALC = (function () {
     const twoFor = (k) => (k ? !!getS().two[k] : anyTwo());
     function macros(id, side, k, who, v) {
       const two = twoFor(k), t = Z();
-      for (const l of lines(id, side, v)) addNut(t, l.ing, amt(l, who || 'me', two));
+      // 'both' — сумма двух порций (тебе + ей)
+      for (const l of lines(id, side, v)) addNut(t, l.ing, who === 'both' ? both(l, two) : amt(l, who || 'me', two));
       return t;
     }
     const macrosHer = (id, side, k, v) => macros(id, side, k, 'her', v);
@@ -213,7 +215,7 @@ window.MENU_CALC = (function () {
       const add = (comps, ls, isSide) => {
         const fac = isSide && sideFactor != null ? sideFactor : sumFactor;
         for (const [n, y, extra] of comps || []) {
-          let gMe = 0, gHer = 0, any = false;
+          let gMe = 0, gHer = 0, any = false, allF = true;
           const nutMe = Z(), nutHer = Z();
           for (const l of ls) {
             const I = ingDef(l.ing), f = y[I.base || l.ing];
@@ -222,6 +224,7 @@ window.MENU_CALC = (function () {
             const aHer = two ? amt(l, 'her', true) : 0;
             if (!aMe && !aHer) continue;
             any = true;
+            if (l.fl !== 'f') allF = false;
             gMe += aMe * (I.u === 'pcs' ? (I.gw || 0) : 1) * f;
             gHer += aHer * (I.u === 'pcs' ? (I.gw || 0) : 1) * f;
             addNut(nutMe, l.ing, aMe);
@@ -257,7 +260,8 @@ window.MENU_CALC = (function () {
               meP: nutMe.p,
               herP: nutHer.p,
               kcal100,
-              isSide
+              isSide,
+              fresh: allF // свежее к столу: в кастрюлю не входит
             });
           }
         }
