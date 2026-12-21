@@ -153,7 +153,10 @@ window.MENU_PLAN = (function () {
           if (d.quick) continue;
           const occ = { di, k, side: x.side, v: x.v, who: x.who }, cur = open[x.id];
           if (cur && di - cur.cook <= d.keeps && cur.occ.length < capOf(d)) { cur.occ.push(occ); continue; }
-          ev.push(open[x.id] = { id: x.id, cook: di - 1, when: 'вечером', occ: [occ] });
+          // Вечер накануне занят (зал/чит) — готовим ещё на день раньше, если позволяет срок хранения
+          let ck = di - 1;
+          if (offEve(w, ck)) for (let c = di - 2; c >= DELIV && di - c <= d.keeps; c--) if (!offEve(w, c)) { ck = c; break; }
+          ev.push(open[x.id] = { id: x.id, cook: ck, when: 'вечером', occ: [occ] });
         }
       });
       for (const e of ev) e.off = e.when !== 'утром' && (e.cook < 0 ? cheatOf(prevOf(w), 6) : cheatOf(w, e.cook));
@@ -195,7 +198,8 @@ window.MENU_PLAN = (function () {
         const is3Day = e.occ.length === 3 && DISH[e.id].t === 'm';
         e.occ.forEach((o, idx) => {
           for (const l of C.rawLines(e.id, o.side, o.v)) {
-            if (l.fl === 'f') add(l.ing, Math.min(o.di, 6), C.portion(l, o.who), e.id, o.di <= 6 && (o.k === 'd' || o.k === 'e'));
+            // Свежее к понедельнику следующей недели (di = 7) помним как понедельник: докупить в воскресенье, а не в пятницу
+            if (l.fl === 'f') add(l.ing, Math.min(o.di, 7), C.portion(l, o.who), e.id, o.di <= 6 && (o.k === 'd' || o.k === 'e'));
             else if (l.side && is3Day && idx === 2 && cookedSides.has(o.side)) add(l.ing, Math.min(o.di, 6), C.portion(l, o.who), e.id, false);
             else add(l.ing, e.cook, C.portion(l, o.who), e.id, e.when !== 'утром');
           }
@@ -266,10 +270,10 @@ window.MENU_PLAN = (function () {
     function chooseCook(w, sl, d, used) {
       const a = sl[0], opts = [], sun = sl.some((o) => o.di === 6);
       const add = (c, cost) => { if (cookAt(d, sl, c)) opts.push([c, cost]); };
-      for (const x of [a.di - 1, a.di - 2]) {
+      for (const x of [a.di - 1, a.di - 2, a.di - 3]) {
         if (x < DELIV || (sun && x < 5)) continue;
         if (offEve(w, x) && !d.lazy) { if (x === a.di - 1) add(x, 9); continue; }
-        add(x, (used && used.has(x) ? 0 : 1) + (x === a.di - 2 ? 0.6 : 0));
+        add(x, (used && used.has(x) ? 0 : 1) + 0.6 * (a.di - 1 - x));
       }
       add('same', 2 + (a.di < 5 ? 1.5 : 0) + (a.k === 'd' && offEve(w, a.di) && !d.lazy ? 6 : 0));
       opts.sort((x, y) => x[1] - y[1]);
@@ -396,7 +400,9 @@ window.MENU_PLAN = (function () {
           rec(i + 2, acc); acc.pop();
         }
         // 1 день (обед + ужин) — никогда не ставим на утро; если вечер занят, оставляем ближайший вечер накануне
-        const cs = free(i - 1) ? [i - 1] : i !== 6 && free(i - 2) ? [i - 2] : [Math.max(DELIV, i - 1)];
+        // Если вечера накануне заняты (зал/чит), ищем свободный вечер на 2–3 дня раньше (подходит ли он по сроку хранения, решает cookAt)
+        const early = [i - 2, i - 3].filter(free);
+        const cs = free(i - 1) ? [i - 1] : early.length ? early : [Math.max(DELIV, i - 1)];
         for (const c of cs) { acc.push({ t: 'D1', s: i, gs: [{ sl: [L(i), Dn(i)], c }] }); rec(i + 1, acc); acc.pop(); }
       };
       rec(0, []);
@@ -440,8 +446,9 @@ window.MENU_PLAN = (function () {
       let best = null;
       for (const pl of plans) { const sc = planCost(pl, oldKeys); if (!best || sc < best.sc) best = { sc, pl }; }
       const gs = best.pl.flatMap((b) => b.gs).sort((x, y) => slSort(x.sl[0], y.sl[0]));
-      const live = old.filter((g) => !cross.includes(g) || !fixed.size).map((g) => grpSlots(g).filter((o) => o.di <= 6 && !cheatOf(w, o.di))).filter((sl) => sl.length && !fixed.has(sl[0].di));
       const carry = carryIn(w);
+      // Слоты, которые теперь занимает партия прошлой недели (carry), не считаем своими: иначе её блюдо растащится по неделе
+      const live = old.filter((g) => !cross.includes(g) || !fixed.size).map((g) => grpSlots(g).filter((o) => o.di <= 6 && !cheatOf(w, o.di) && !carry.has(slotKey(o.di, o.k)))).filter((sl) => sl.length && !fixed.has(sl[0].di));
       for (let di = 0; di < 7; di++) if (!cheatOf(w, di) && !fixed.has(di)) for (const k of ['l', 'd']) if (!carry.has(di + k) && !live.some((sl) => sl.some((o) => o.di === di && o.k === k))) live.push([{ di, k }]);
       const exact = new Map(live.filter((sl) => gs.some((g) => slKeys(g.sl) === slKeys(sl))).map((sl) => [slKeys(sl), w.days[sl[0].di][sl[0].k].slice()]));
       const queue = live.filter((sl) => !exact.has(slKeys(sl))).sort((x, y) => slSort(x[0], y[0])).map((sl) => w.days[sl[0].di][sl[0].k].slice());
@@ -522,7 +529,7 @@ window.MENU_PLAN = (function () {
         if (used.has(o)) continue;
         used.add(o);
         let p = orph.find((x) => !used.has(x) && ((x.k === o.k && x.di === o.di + 1) || (x.di === o.di && o.k === 'l' && x.k === 'd')));
-        if (!p && isCross && o.di === 6) p = { di: 7, k: o.k };
+        // Второй слот субботы в следующую неделю не утягиваем: иначе молча меняются обед и ужин её понедельника
         let grp = p ? [o, p] : [o], dv = moved[0];
         if (p && dv && !fits(grp, dv) && fits([o], dv)) grp = [o];
         if (grp.length > 1) used.add(p);
@@ -589,7 +596,16 @@ window.MENU_PLAN = (function () {
       putSlot(lt.w, lt.o, val);
       const c1 = chooseCook(lt.w, [lt.o], nd, usedEves(lt.w, [lt.o]));
       setGroups(lt.w, [lt.o], [grpStr([lt.o], normC(nd, [lt.o], c1 === undefined ? null : c1))]);
-      const notes = sl.filter((o) => !sameSl(o, t)).map((o) => { const lo = local(W, o); return refill(lo.w, lo.o, [id, e ? e.id : '']); });
+      // Освободившиеся слоты партии: слот, который уже объединили на предыдущем шаге, второй раз не трогаем
+      const done = [];
+      const notes = sl.filter((o) => !sameSl(o, t)).map((o) => {
+        const lo = local(W, o);
+        if (done.some((x) => x.w === lo.w && sameSl(x.o, lo.o))) return '';
+        const txt = refill(lo.w, lo.o, [id, e ? e.id : '']);
+        const ne = lo.w && mainEventAt(lo.w, lo.o);
+        if (ne) ne.occ.forEach((x) => done.push({ w: lo.w, o: { di: x.di, k: x.k } }));
+        return txt;
+      }).filter(Boolean);
       fitSides(W, sl.filter((o) => o.di <= 6));
       return `. «${nd.n}» хранится меньше (${nd.keeps} дн.), поэтому стоит только в ${slTxt(t, W)}. ${notes.join(' ')}`.trim();
     }
@@ -627,6 +643,8 @@ window.MENU_PLAN = (function () {
               if (d.tag === 'batch') sc += 3.2;
               else if (d.tag === 'fish' && !d.lazy) sc += fishN ? 0.1 : 3.8;
               else if (d.tag === 'fun') sc += 0.8;
+              // Правило ритма: воскресенье — рыба (или чит-мил)
+              if (g.sl.some((o) => o.di === 6)) sc += d.tag === 'fish' ? 6 : -3;
               if (prevIds.includes(id) || here.includes(id)) sc -= 4.5;
               sc -= (cnt[id] || 0) * 2.0;
               if (!best || sc > best.sc) best = { sc, id };
@@ -691,7 +709,9 @@ window.MENU_PLAN = (function () {
     function suggestOutOfStock(w, ing) {
       const S = getS(), base = C.ingDef(ing).base || ing;
       const evs = mainEvents(w).filter((e) => e.occ.some((o) => C.rawLines(e.id, o.side, o.v).some((l) => C.ingDef(l.ing).base === base || l.ing === ing || l.ing === base)));
-      const prAlts = D.ING[base] && D.ING[base].pr.length > 1 ? D.ING[base].pr.map((p, i) => ({ idx: i, p })).filter((x) => x.idx !== C.prodIdx(base)) : [];
+      // Для варианта рыбы/макарон (fish_8) текущий товар — сам вариант, а не общий выбор по умолчанию
+      const curI = C.ingDef(ing).vi != null ? C.ingDef(ing).vi : C.prodIdx(base);
+      const prAlts = D.ING[base] && D.ING[base].pr.length > 1 ? D.ING[base].pr.map((p, i) => ({ idx: i, p })).filter((x) => x.idx !== curI) : [];
       const dishAlts = D.DISHES.filter((d) => d.t === 'm' && !d.quick && d.keeps > 0 && !S.ban[d.id] && !d.ing.some(([i]) => i === base)).slice(0, 4);
       return { events: evs, prAlts, dishAlts };
     }

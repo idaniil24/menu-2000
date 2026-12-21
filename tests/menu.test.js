@@ -289,3 +289,84 @@ test('вес кастрюли гарнира считается по своим 
   assert.equal(sides2.length, 2, 'гречка и макароны');
   sides2.forEach((x) => assert.ok(Math.abs(x.expectedTotalG - x.expectedMeG * (1 + her)) < 2, `${x.n}: только свой приём`));
 });
+
+test('синхронизация: план от новой версии сайта не затирается и после перезагрузки', async () => {
+  const srv = { rev: 7, data: null, puts: 0 };
+  const fetch = async (url, o) => {
+    if (o.method === 'PUT') { srv.puts++; const b = JSON.parse(o.body); srv.rev++; srv.data = b.data; return { status: 200, json: async () => ({ rev: srv.rev }) }; }
+    return { status: 200, json: async () => ({ rev: srv.rev, data: srv.data }) };
+  };
+  const base = boot();
+  srv.data = { state: { ...JSON.parse(JSON.stringify(base.T.S)), v: 10, kcal: 1800 }, checked: {} };
+  const opt = { url: 'https://idaniil24.github.io/menu-2000/', syncUrl: 'https://sync.example', fetch };
+  const a = boot({ ...opt, storage: { 'menu.room.v1': JSON.stringify({ code: 'abcdefgh2345', rev: 3, dirty: false, last: '' }) } });
+  await a.T.pull();
+  assert.equal(a.T.stale, true, 'баннер «новая версия»');
+  // перезагрузка страницы со старым кодом
+  const { dump } = require('./harness.js');
+  const b = boot({ ...opt, storage: dump(a.w) });
+  await b.T.pull();
+  assert.equal(b.T.stale, true, 'после перезагрузки защита снова включена');
+  b.T.S.kcal = 1850; b.T.save();
+  await b.T.push();
+  assert.equal(srv.puts, 0, 'старый сайт ничего не отправил');
+  assert.equal(srv.data.state.kcal, 1800);
+});
+
+test('готовка не ставится на чит/зал, если есть свободный вечер раньше', () => {
+  const { T } = boot();
+  const base = JSON.parse(JSON.stringify(T.S.weeks[2]));
+  const cases = [{ cheat: [0, 0, 1, 1, 0, 0, 0] }, { busy: 5 }, { cheat: [0, 0, 0, 0, 0, 1, 0] }];
+  for (const cs of cases) {
+    const w = JSON.parse(JSON.stringify(base));
+    if (cs.cheat) w.cheat = cs.cheat;
+    T.S.busy = [0, 0, 0, 0, 0, 0, 0]; if (cs.busy != null) T.S.busy[cs.busy] = 1;
+    T.S.weeks[2] = w; T.relayout(w);
+    // вечер воскресенья перед неделей (Вс 27.12) — чит Недели 2, это заложено в ритм, его не считаем
+    const bad = T.cookPlan(w).filter((e) => e.cook >= 0 && (e.off || T.busyEv(e)));
+    assert.equal(bad.length, 0, JSON.stringify(cs) + ': ' + bad.map((e) => e.id + '@' + e.cook).join(', '));
+  }
+  T.S.busy = [0, 0, 0, 0, 0, 0, 0];
+});
+
+test('замена обеда: текст про объединение правдивый', () => {
+  const { T } = boot();
+  const w = T.S.weeks[2];
+  const msg = T.replaceMain(w, 2, 'l', 'm_fish');
+  const ev = T.mainEvents(w);
+  const mon = ev.find((e) => e.occ.some((o) => o.di === 0 && o.k === 'l'));
+  if (/Пн обед объединил/.test(msg)) assert.ok(mon.occ.length > 1, 'Пн обед действительно в партии: ' + msg);
+  assert.ok(!/Вт обед объединил.*Пн обед объединил|Пн обед объединил.*Вт обед объединил/.test(msg), 'нет двух взаимоисключающих объединений: ' + msg);
+});
+
+test('генератор: в воскресенье рыба, потолок от 1700 ккал держится', () => {
+  const { T } = boot();
+  for (let i = 0; i < 30; i++) {
+    const d = T.genWeek(T.rng(3000 + i), [0, 0, 0, 0, 0, 0, 0], { prev: T.S.weeks[1] });
+    assert.equal(T.DISH[d[6].l[0]].tag, 'fish', 'seed ' + (3000 + i));
+  }
+  T.S.kcal = 1700;
+  for (let i = 0; i < 15; i++) {
+    const d = T.genWeek(T.rng(100 + i), [0, 0, 0, 0, 0, 0, 0], { prev: T.S.weeks[1] });
+    d.forEach((day) => assert.ok(T.dayTot(day).k <= 1700 + 0.5, 'потолок 1700'));
+  }
+  assert.equal(T.valid({ ...JSON.parse(JSON.stringify(T.S)), kcal: 1300 }).kcal, 1700, 'сохранённый потолок ниже 1700 поднимается');
+});
+
+test('субботняя партия на 2 обеда не переписывает ужин понедельника следующей недели', () => {
+  const { T } = boot();
+  const mk = (start, seed) => { const d = T.genWeek(T.rng(seed), [0, 0, 0, 0, 0, 0, 0], { prev: T.S.weeks[T.S.weeks.length - 1] }); const w = { id: 'x' + seed, name: 'N' + seed, start, days: d, cheat: [0, 0, 0, 0, 0, 0, 0], g: d.g, stock: {} }; T.S.weeks.push(w); return w; };
+  const A = mk('2027-01-04', 11), B = mk('2027-01-11', 12);
+  const monD = JSON.stringify(B.days[0].d);
+  assert.ok(T.reshape(A, { di: 6, k: 'l' }, 'll'));
+  assert.equal(JSON.stringify(B.days[0].d), monD, 'ужин Пн не тронут');
+  assert.ok(T.carryIn(B).has('0l'), 'обед Пн — из субботней партии');
+});
+
+test('мелочи: «both» = тебе + ей, «Нет в наличии» не предлагает тот же товар', () => {
+  const { T } = boot();
+  const me = T.macros('m_vici', 'buck', 'l', 'me').k, her = T.macrosHer('m_vici', 'buck', 'l').k;
+  assert.ok(Math.abs(T.macros('m_vici', 'buck', 'l', 'both').k - (me + her)) < 0.5);
+  const info = T.P_MOD.suggestOutOfStock(T.S.weeks[2], 'fish_8');
+  assert.ok(!info.prAlts.some((x) => x.idx === 8), 'горбуши нет в заменах горбуши');
+});

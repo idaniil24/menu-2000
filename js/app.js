@@ -56,6 +56,8 @@
   { const i = weekOfToday(); if (i > -1) ST.S.cur = i; }
 
   let tab = 'today';
+  let inviteOff = false; // приглашение по ссылке уже принято или от плана отключились — плашку больше не показываем
+  const dropInvite = () => { inviteOff = true; try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* без history тоже ок */ } };
   let selDay = todayIdxOf(week());
   let shopView = 'k'; // по умолчанию открыт заказ в Купер (для тебя и расширения Claude!)
   let weekSub = 'plan'; // plan | dishes | settings
@@ -160,7 +162,7 @@
   }
 
   function inviteBar() {
-    return ST.serverOn() && ST.inviteCode && ST.inviteCode !== ST.room.code
+    return ST.serverOn() && ST.inviteCode && !inviteOff && ST.inviteCode !== ST.room.code
       ? `<div class="invite"><p><b>Тебя позвали в общий план.</b> Меню и покупки станут общими на два телефона.</p><button type="button" class="btn" data-roomjoin="${ST.inviteCode}">Подключиться</button></div>`
       : '';
   }
@@ -458,7 +460,7 @@
             <button type="button" class="ghost sm full-w" data-togglecalc="${esc(bk)}">${calcOn ? 'Скрыть уточнение веса кастрюли' : 'Уточнить вес кастрюли (по желанию)'}</button>
             ${calcOn ? `<div class="pot-calc">
               <p class="small mut">Если блюдо ужарилось иначе — введи вес готового. Калории тарелки останутся прежними, пересчитаются граммы и ккал/100 г.</p>
-              ${pd.filter((x) => !x.day3 && (!x.isSide || x.expectedTotalG > 50)).map((x) => {
+              ${pd.filter((x) => !x.day3 && !x.fresh && (!x.isSide || x.expectedTotalG > 50)).map((x) => {
                 const ck = bk + '|' + x.n;
                 const useT = !!useTareMap[ck];
                 const rawVal = actualW[ck] ? actualW[ck] + (useT ? ST.S.tare : 0) : Math.round(x.expectedTotalG) + (useT ? ST.S.tare : 0);
@@ -466,6 +468,7 @@
                   <label><b>${esc(x.n)}</b> <span class="mut">(план ~${Math.round(x.expectedTotalG)} г)</span></label>
                   <div class="pot-in"><input type="number" inputmode="numeric" min="50" max="5000" step="10" value="${rawVal}" data-potw="${esc(ck)}" data-expected="${Math.round(x.expectedTotalG)}"><span>г</span></div>
                   <label class="tare-ck"><input type="checkbox" data-pottare="${esc(ck)}" ${useT ? 'checked' : ''}> с формой (минус ${ST.S.tare} г)</label>
+                  ${actualW[ck] ? `<button type="button" class="ghost sm" data-potreset="${esc(ck)}">Вернуть план</button>` : ''}
                 </div>`;
               }).join('')}
             </div>` : ''}` : ''}
@@ -576,7 +579,7 @@
           const r = P[ing], I = C.ingDef(ing), p = C.prodOf(ing), c = C.costOf(r);
           const key = w.id + ':' + ing, on = !!ST.checked[key];
           const isLentaMode = shopView === 'l';
-          const dispQty = isLentaMode ? c.lTxt : (shopView === 'k' ? c.kTxt : (C.atHome(r) ? 'дома' : r.where === 'l' ? c.lTxt : c.kTxt));
+          const dispQty = isLentaMode ? c.lTxt : (shopView === 'k' ? c.kTxt : (C.atHome(r) ? 'дома' : c.k > 0 && c.l > 0 && c.kTxt && c.lTxt ? `${c.kTxt} + ${c.lTxt} в Ленте` : r.where === 'l' ? c.lTxt : c.kTxt));
           const dispCost = isLentaMode ? c.l : (shopView === 'k' ? c.k : (c.k + c.l));
           const lDay = r.later.length ? r.later[0].day : r.first;
           const kuperLink = prodUrl(p);
@@ -585,7 +588,7 @@
           // В режиме Купера и «Всё» — прямая ссылка на товар ВСЕГДА открыта в DOM (для расширения Claude),
           // а выбор бренда, перенос в Ленту и «Нет в наличии» убраны под компактную кнопку «⋯».
           const prodLine = isLentaMode
-            ? `<p class="rp">К ${P_MOD.dayDat(lDay, w)} · <a href="${lentaUrl(I.q)}" target="_blank" rel="noopener">В Ленте ${ICON.out}</a></p>`
+            ? `<p class="rp">К ${P_MOD.dayDat(lDay, w)} · <a href="${lentaUrl(p.sq || ((I.base || (D.ING[ing] && D.ING[ing].pr.length > 1)) && (p.sn || p.t)) || I.q)}" target="_blank" rel="noopener">В Ленте ${ICON.out}</a></p>`
             : `<p class="rp"><a class="sku-link" href="${kuperLink}" target="_blank" rel="noopener">${esc(p.t)} ${ICON.out}</a></p>`;
 
           const alts = !isLentaMode && I.pr.length > 1
@@ -593,14 +596,14 @@
             : '';
 
           let notes = '';
-          if (!isLentaMode && r.later.length && r.now > 0) notes += `<p class="note-line warn-txt">В Вс: ${C.qtyTxt(ing, r.now)} (${c.kTxt}), остальное в Ленту.</p>`;
+          if (!isLentaMode && r.later.length && r.now > 0) notes += `<p class="note-line warn-txt">В Вс: ${C.qtyTxt(ing, r.now)}${c.kTxt && c.kTxt !== C.qtyTxt(ing, r.now) ? ` (${c.kTxt})` : ''}, остальное в Ленту.</p>`;
           if (!isLentaMode && r.lateWarn) notes += `<p class="note-line warn-txt">Включая конец недели — проверь срок годности.</p>`;
-          if (r.freezeL.length) notes += `<p class="note-line">Заморозить после доставки: ${C.qtyTxt(ing, r.freezeL.reduce((t, u) => t + u.q, 0))}.</p>`;
+          if (r.freezeL.length) notes += `<p class="note-line">Заморозить ${isLentaMode || r.where === 'l' ? 'после покупки' : 'после доставки'}: ${C.qtyTxt(ing, r.freezeL.reduce((t, u) => t + u.q, 0))}.</p>`;
           if (r.home > 0) notes += `<p class="note-line ok-txt">Дома ${C.qtyTxt(ing, r.stock)}: ${C.atHome(r) ? 'хватает' : `докупить ${C.qtyTxt(ing, r.need - r.home)}`}.</p>`;
 
           const hasManualWhere = Object.hasOwn(ST.S.where, ing);
           const curWhere = r.where === 'l' || (isLentaMode && r.auto) ? 'l' : 'k';
-          const whereToggle = `<div class="mini-seg">${Object.entries(WHERE).map(([x, n]) => `<button type="button" class="${curWhere === x ? 'on' : ''}" data-where="${ing}:${x}">${n}</button>`).join('')}${hasManualWhere && C.lifeOf(ing) > 0 && !I.freeze ? `<button type="button" data-where="${ing}:auto">Авто</button>` : ''}</div>`;
+          const whereToggle = `<div class="mini-seg">${Object.entries(WHERE).map(([x, n]) => `<button type="button" class="${curWhere === x ? 'on' : ''}" data-where="${ing}:${x}">${n}</button>`).join('')}${hasManualWhere && (C.lifeOf(ing) > 0 || I.freeze) ? `<button type="button" data-where="${ing}:auto">Авто</button>` : ''}</div>`;
           const lo = !isLentaMode ? C.leftover(r, need, w) : null;
           const drawer = isOpen ? `<div class="row-drawer">
             ${p.note ? `<p class="note-line mut">${esc(p.note)}</p>` : ''}
@@ -673,7 +676,7 @@
       return `${subNav}
         <section class="card set-card">
           <h3>Параметры</h3>
-          <div class="set-row"><div><b>Потолок ккал в день</b><small>Цель 1 700–1 900, белок от 110 г</small></div><input id="kcal" type="number" inputmode="numeric" min="1200" max="4000" step="50" value="${S.kcal}"></div>
+          <div class="set-row"><div><b>Потолок ккал в день</b><small>Цель 1 700–1 900, белок от 110 г; ниже 1 700 меню с этим белком не собрать</small></div><input id="kcal" type="number" inputmode="numeric" min="1700" max="4000" step="50" value="${S.kcal}"></div>
           <div class="set-row"><div><b>Порция девушки: <span id="herv">${Math.round(S.her * 100)}%</span></b><small>Штучное целиком, яйца на 1 меньше</small></div><input id="her" type="range" min="50" max="100" step="5" value="${Math.round(S.her * 100)}"></div>
           <div class="set-row"><div><b>Вес пустой формы/кастрюли, г</b><small>Для необязательного вычета тары в «Готовке»</small></div><input id="tare" type="number" inputmode="numeric" min="0" max="5000" step="10" value="${S.tare || 0}"></div>
           <div class="set-block">
@@ -788,7 +791,8 @@
     const pickBlock = chooseIngs.map((ci) => `<div class="sides"><span>${C.ingDef(ci).choose}</span>${C.ingDef(ci).pr.map((x, i) => `<button type="button" class="chip sm ${i === C.prodIdx(ci) ? 'on' : ''}" data-pickprod="${ci}:${i}">${esc(x.sn || x.t)}</button>`).join('')}</div>`).join('');
     const sideBlock = varBlock + pickBlock + (d.sides && d.sides.length > 1 ? `<div class="sides"><span>Гарнир</span>${d.sides.map((s) => `<button type="button" class="chip sm ${s === side ? 'on' : ''}" data-side="${s}">${D.SIDES[s].n}</button>`).join('')}</div>` : '');
 
-    const pd = d.t === 'm' ? C.plateDetails(id, side, v, who === 'both', e ? sumFactorOf(e) : (two ? 1 + ST.S.her : 1), e ? actualMapFor(e.owner || week(), e) : null) : [];
+    const eIdx = e ? e.occ.findIndex((o) => (o.di === modal.di || o.di === modal.di + 7) && o.k === modal.k) : -1;
+    const pd = d.t !== 'm' ? [] : e && eIdx > -1 ? plateRows(e, who === 'both', actualMapFor(e.owner || week(), e), eIdx) : C.plateDetails(id, side, v, who === 'both', e ? sumFactorOf(e) : (two ? 1 + ST.S.her : 1), e ? actualMapFor(e.owner || week(), e) : null);
     const plateHtml = pd.length ? `<div class="plate-tbl"><div class="pt-row hd"><span>На тарелку (готовое)</span><span>${her ? 'Ей' : 'Тебе'}</span>${who === 'both' ? '<span>Ей</span>' : ''}</div>${pd.map((x) => `<div class="pt-row"><span>${esc(x.n)} <em>${x.kcal100}/100 г</em></span><b>${C.gExact(her ? x.herG : x.meG)}</b>${who === 'both' ? `<span class="her-g">${C.gExact(x.herG)}</span>` : ''}</div>`).join('')}</div>` : '';
 
     const bInfo = e ? P_MOD.batchInfo(e) : null;
@@ -822,7 +826,7 @@
           ${e && d.t === 'm' ? `<div style="margin-top:10px;">${shapeSelect(e)}</div>` : ''}
           ${plateHtml ? `<h3>На тарелке</h3>${plateHtml}` : ''}
           <h3>Продукты (сырые)</h3>
-          <ul class="ing"><li class="ih"><span>Продукт</span><span>Порция</span><span>${bInfo && e.occ.length > 1 ? 'Вся партия' : 'Итого'}</span></li>${ingRows}</ul>
+          <ul class="ing"><li class="ih"><span>Продукт</span><span>Порция</span><span>${bInfo && e.occ.length > 1 ? 'Вся партия' : who === 'both' ? 'На двоих' : 'Итого'}</span></li>${ingRows}</ul>
           <h3>Как готовить</h3>
           <ol class="steps">${steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
           ${d.tip ? `<p class="tip">${esc(d.tip)}</p>` : ''}
@@ -884,7 +888,7 @@
         out.push('', D.CATS[cat] + ':');
         cs.forEach((i) => {
           const r = P[i], p = C.prodOf(i), c = C.costOf(r);
-          if (cat === 'pantry') out.push(`- ${C.ingDef(i).n}`);
+          if (cat === 'pantry') out.push(`- ${C.ingDef(i).n} — проверь дома, если нет: ${c.kTxt || '1 уп.'} | ${p.t} | ${prodUrl(p)}`);
           else out.push(`- ${C.ingDef(i).n} — ${c.kTxt} | ${p.t} | ${prodUrl(p)}`);
         });
       }
@@ -915,6 +919,7 @@
     if (ds.reload != null) { location.reload(); return; }
     if (ds.shopv) { shopView = ds.shopv; render(); return; }
     if (ds.filter) { dishFilter = ds.filter; render(); return; }
+    if (ds.potreset) { delete actualW[ds.potreset]; render(); return; }
     if (ds.togglecalc != null) { openCalc[ds.togglecalc] = !openCalc[ds.togglecalc]; render(); return; }
     if (ds.rowmore) { openRows[ds.rowmore] = !openRows[ds.rowmore]; render(); return; }
     if (ds.stockdel) { if (week().stock) delete week().stock[ds.stockdel]; ST.save(); render(); return; }
@@ -927,8 +932,17 @@
     if (ds.forstock) { openModal({ kind: 'stock', ing: ds.forstock }); return; }
     if (ds.oos) { openModal({ kind: 'oos', ing: ds.oos }); return; }
     if (ds.oosprod) {
-      const [base, idx] = ds.oosprod.split(':');
-      ST.S.prod[base] = +idx; ST.save(); closeModal(); render(); toast('Товар заменён'); return;
+      const [base, idx] = ds.oosprod.split(':'), from = C.ingDef(modal.ing).vi;
+      if (!D.ING[base] || !D.ING[base].pr[+idx]) return;
+      const u = snapshot('Вернул как было');
+      if (from != null) {
+        // Вариант рыбы/макарон задан прямо в блюдах недели — меняем его там, где стоял закончившийся товар
+        const w = week(), fix = (x) => { if (Array.isArray(x) && x[2] === from && C.varIngOf(x[0], x[1]) === base) x[2] = +idx; };
+        for (const day of w.days) { fix(day.l); fix(day.d); }
+        const nx = P_MOD.nextOf(w), cin = nx ? P_MOD.carryIn(nx) : new Set();
+        if (nx) for (const k of ['l', 'd']) if (cin.has('0' + k)) fix(nx.days[0][k]);
+      } else ST.S.prod[base] = +idx;
+      ST.save(); closeModal(); render(); toast('Товар заменён', u); return;
     }
     if (ds.open) {
       const parts = ds.open.split(':');
@@ -942,7 +956,7 @@
       if (e) openModal({ di: e.occ[0].di, k: e.occ[0].k, who: e.occ[0].who, tab: 'info' });
       return;
     }
-    if (ds.dish) { openModal({ id: ds.dish, count: 2, tab: 'info' }); return; }
+    if (ds.dish) { openModal({ id: ds.dish, count: 1, tab: 'info' }); return; }
     if (ds.pickvar != null && modal && modal.di != null) {
       const w = week(), i = +ds.pickvar, e = TYPE[modal.k] === 'm' ? P_MOD.eventOf(w, modal.di, modal.k) : null;
       const targets = e ? e.occ.map((o) => P_MOD.local(e.owner || w, o)) : [{ w, o: { di: modal.di, k: modal.k } }];
@@ -1031,10 +1045,10 @@
       const inp = $('#roomcode'), code = (ds.roomjoin || (inp ? inp.value : '')).trim().toLowerCase();
       if (!ST.CODE_RE.test(code)) { toast('Код — 12 символов'); return; }
       t.disabled = true;
-      ST.joinRoom(code).then((r) => { if (r === 'none') { t.disabled = false; toast('Код не найден'); } else { render(); toast('Подключено к общему плану'); } }, () => { t.disabled = false; toast('Сервер не ответил'); });
+      ST.joinRoom(code).then((r) => { if (r === 'none') { t.disabled = false; toast('Код не найден'); } else { dropInvite(); render(); toast('Подключено к общему плану'); } }, () => { t.disabled = false; toast('Сервер не ответил'); });
       return;
     }
-    if (ds.roomleave != null) { ST.room.code = ''; ST.room.rev = -1; ST.room.err = ''; ST.room.dirty = false; ST.room.last = ''; ST.saveRoom(); render(); toast('Отключено'); return; }
+    if (ds.roomleave != null) { dropInvite(); ST.room.code = ''; ST.room.rev = -1; ST.room.err = ''; ST.room.dirty = false; ST.room.last = ''; ST.saveRoom(); render(); toast('Отключено'); return; }
     if (ds.roomcopy != null) { if (navigator.clipboard) navigator.clipboard.writeText(ST.shareLink()).then(() => toast('Ссылка скопирована'), () => toast('Не вышло скопировать')); return; }
     if (ds.undo != null && undo) { const f = undo; undo = null; $('#toast').hidden = true; f(); return; }
     if (t.id === 'uncheck') { const pre = week().id + ':'; for (const key in ST.checked) if (key.startsWith(pre)) delete ST.checked[key]; ST.saveChecked(); render(); return; }
@@ -1091,9 +1105,16 @@
       return;
     }
     if (ds.potw != null) {
-      const ck = ds.potw, v = Math.max(50, +t.value || 0);
-      const net = Math.max(50, v - (useTareMap[ck] ? ST.S.tare : 0));
-      actualW[ck] = net; render(); return;
+      // Пустое поле — вернуться к плану; неправдоподобный вес (меньше 30% или больше 3× плана) не принимаем
+      const ck = ds.potw, exp = +t.dataset.expected || 0, tare = useTareMap[ck] ? ST.S.tare : 0;
+      if (t.value === '') { delete actualW[ck]; render(); return; }
+      const net = (+t.value || 0) - tare;
+      if (!(net >= Math.max(50, exp * 0.3)) || (exp && net > exp * 3)) {
+        delete actualW[ck]; render();
+        toast(tare && net < exp * 0.3 ? `Похоже, вес без формы: сними галочку «с формой» или введи вес вместе с ней (+${tare} г).` : `Вес ${Math.max(0, Math.round(net))} г не похож на правду (план ~${exp} г) — оставил план.`);
+        return;
+      }
+      actualW[ck] = Math.round(net); render(); return;
     }
     if (ds.pottare != null) {
       const ck = ds.pottare;
@@ -1101,7 +1122,7 @@
       render(); return;
     }
     if (t.id === 'wstart' && okISO(t.value)) { week().start = mondayOf(t.value); ST.save(); render(); return; }
-    if (t.id === 'kcal') { ST.S.kcal = Math.min(4000, Math.max(1200, Math.round(+t.value || 2000))); ST.save(); render(); return; }
+    if (t.id === 'kcal') { ST.S.kcal = Math.min(4000, Math.max(1700, Math.round(+t.value || 2000))); ST.save(); render(); return; }
     if (t.id === 'tare') { ST.S.tare = Math.min(5000, Math.max(0, Math.round(+t.value || 0))); ST.save(); render(); return; }
     if (t.id === 'her') { ST.S.her = Math.min(1, Math.max(0.5, +t.value / 100)); ST.save(); render(); return; }
   });
