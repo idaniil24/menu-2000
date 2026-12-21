@@ -1,9 +1,10 @@
-// Запуск сайта в jsdom для тестов: node tests/run.js (нужен пакет jsdom, см. tests/README.md)
+// Запуск сайта в jsdom для тестов: node --test tests/menu.test.js (нужен пакет jsdom)
 const fs = require('fs'), path = require('path');
 const { JSDOM } = require('jsdom');
 const ROOT = path.join(__dirname, '..');
-const SRC = ['data.js', 'art.js', 'app.js'].map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8'));
-const BODY = '<!DOCTYPE html><html><body><div id="tabs"></div><div id="weekbar"></div><main id="view"></main><div id="modal" hidden></div><div id="toast" hidden></div></body></html>';
+const SCRIPTS = ['data.js', 'art.js', 'js/calc.js', 'js/planner.js', 'js/state.js', 'js/app.js'];
+const SRC = SCRIPTS.map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8'));
+const BODY = '<!DOCTYPE html><html><body><header><span id="topsub"></span><select id="topweek"></select></header><main id="view"></main><nav><div id="tabs"></div></nav><div id="modal" hidden></div><div id="toast" hidden></div></body></html>';
 
 function boot(opt = {}) {
   const dom = new JSDOM(BODY, { url: opt.url || 'https://example.org/menu/', runScripts: 'outside-only', pretendToBeVisual: true });
@@ -12,6 +13,8 @@ function boot(opt = {}) {
   w.__MENU_TEST_ON__ = true;
   if (opt.syncUrl) w.MENU_SYNC_URL = opt.syncUrl;
   if (opt.fetch) w.fetch = opt.fetch;
+  w.confirm = opt.confirm || (() => true);
+  w.scrollTo = () => {};
   w.console.error = (...a) => { throw new Error('console.error: ' + a.join(' ')); };
   for (const s of SRC) w.eval(s);
   return { dom, w, T: w.__MENU_TEST__ };
